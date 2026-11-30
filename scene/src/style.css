@@ -1,0 +1,33 @@
+*{box-sizing:border-box}
+:root{font-family:"Segoe UI","Microsoft YaHei UI",sans-serif;color:#fff1e4;color-scheme:dark;font-synthesis:none}
+html,body{margin:0;height:100%;width:100%;overflow:hidden;background:#1e2939}
+canvas{display:block;width:100%;height:100%;outline:none}
+#hud{position:fixed;inset:0;pointer-events:none}
+#hud.hidden{display:none}
+.identity{display:flex;gap:12px;align-items:center;position:absolute;left:25px;top:22px;padding:12px 17px 12px 12px;background:#253037e8;border:1px solid #fff0dc42;border-radius:13px;box-shadow:0 8px 35px #231d3729}
+.seal{display:grid;place-items:center;font:700 23px "Yu Gothic","Microsoft YaHei",sans-serif;border-radius:50%;width:40px;height:40px;color:#34262f;background:#f2afb9}
+.identity p{margin:0 0 1px;color:#f3c5cf;font-size:12px;letter-spacing:.25em;font-weight:700}
+.identity h1{margin:0;font-size:21px;letter-spacing:.13em;line-height:1.1}
+.utilities{position:absolute;top:22px;right:24px;display:flex;gap:6px}
+button{border:1px solid #fff0dc42;background:#253037ef;color:inherit;border-radius:9px;padding:8px 12px;font:inherit;font-size:14px;cursor:pointer;pointer-events:auto;white-space:nowrap;line-height:1.25}
+button:hover,button:focus-visible{background:#42474b;outline:1px solid #ffd9d4;outline-offset:2px}
+button[aria-pressed=true]{background:#f0b8bd;color:#2b2630;border-color:#fbd5d6}
+.controls{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);border:1px solid #fff0dc4b;background:#253037ed;box-shadow:0 10px 32px #25233655;border-radius:14px;padding:10px 12px 12px;min-width:min(92vw,488px)}
+.tool-head{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:0 1px 8px;white-space:nowrap;color:#fff0dfa8;font-size:13px}
+#mode{color:#f2bbc2;font-size:14px;font-weight:650}
+#distance:empty{display:none}
+#distance{color:#ffd1af;font-variant-numeric:tabular-nums;font-weight:600}
+#tools{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+#tools button{position:relative;display:grid;gap:3px;justify-items:center;padding:6px 4px;min-width:30px}
+#tools .icon{font-family:"Segoe UI Symbol","Microsoft YaHei UI",sans-serif;color:#ffc9c8;font-size:21px;line-height:1.05}
+#tools button[aria-pressed=true] .icon{color:#6f384b}
+#tools small{position:absolute;top:2px;right:5px;font-size:9px;opacity:.63}
+#reticle{display:none;position:absolute;top:50%;left:50%;height:9px;width:9px;transform:translate(-50%,-50%);border:1px solid #fffce4;border-radius:50%;box-shadow:0 0 4px #172532}
+#hud.aiming #reticle,#hud.locked #reticle{display:block}
+#status{position:absolute;bottom:127px;left:50%;transform:translateX(-50%);padding:7px 13px;min-height:32px;color:#fff3e4;background:#242931e8;border:1px solid #fff0dc42;border-radius:8px;font-size:14px;text-align:center;white-space:nowrap}
+#status:empty{display:none}
+#metrics{position:absolute;top:88px;right:25px;font:14px ui-monospace,monospace;background:#242931e8;padding:7px 11px;border-radius:6px}
+#loadlabel{position:fixed;inset:0;display:grid;place-items:center;background:#283648;color:#fff1e4;font-size:16px;letter-spacing:.08em}#loadlabel[hidden]{display:none}
+#fatal{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);max-width:85vw;background:#3d2832;padding:20px;border-radius:8px;white-space:pre-wrap}
+@media(max-width:620px){.identity{left:10px;top:10px}.utilities{right:10px;top:88px}.controls{bottom:10px}.tool-head{font-size:12px}#tools button{font-size:12px}#tools small{display:none}}
+
