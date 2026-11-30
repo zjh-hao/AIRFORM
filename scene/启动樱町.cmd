@@ -1,0 +1,31 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+where node.exe >nul 2>&1
+if not errorlevel 1 goto node
+where py.exe >nul 2>&1
+if not errorlevel 1 (
+  py -3 scripts\preview.py
+  goto done
+)
+where python.exe >nul 2>&1
+if not errorlevel 1 (
+  python scripts\preview.py
+  goto done
+)
+echo Install Node.js 22+ or Python 3 to start AIRFORM.
+pause
+exit /b 1
+
+:node
+if not exist "dist\.airform-build" (
+  node scripts\build.mjs
+  if errorlevel 1 goto failed
+)
+node scripts\serve.mjs --open
+:done
+if errorlevel 1 goto failed
+exit /b 0
+:failed
+pause
+exit /b 1

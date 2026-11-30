@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#233139">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./src/style.css">
+  <link rel="stylesheet" href="./assets/station-fonts/fonts.css">
+  <script type="importmap">{"imports":{"three":"./vendor/three-r170/build/three.module.js","three/addons/":"./vendor/three-r170/addons/"}}</script>
+  <title>AIRFORM · 樱町绘境</title>
+</head>
+<body>
+  <canvas id="town" aria-label="樱町三维场景"></canvas>
+  <div id="hud">
+    <header class="identity"><div class="seal" aria-hidden="true">桜</div><div><p>AIRFORM</p><h1>樱町绘境</h1></div></header>
+    <div class="utilities">
+      <button id="home" title="回花店（R）">回花店</button><button id="reset" title="清空天气（Delete）">重置</button>
+      <button id="move" title="移动雨伞（M）">移伞</button><button id="mute" title="切换雷声音量" aria-pressed="false">声音开</button><button id="hide" title="隐藏界面（H）">隐界面</button>
+    </div>
+    <div id="reticle" aria-hidden="true"></div>
+    <div id="status" role="status" aria-live="polite"></div>
+    <nav class="controls" aria-label="图形放置工具">
+      <div class="tool-head"><span id="mode">按钮模拟</span><span id="hint">点击场景环视 · WASD 移动 · Esc 工具栏</span><span id="distance"></span></div>
+      <div id="tools"></div>
+    </nav>
+    <div id="metrics" hidden></div>
+  </div>
+  <div id="loadlabel" role="status">正在载入樱丘站街区</div>
+  <div id="fatal" hidden></div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
+
+
+
