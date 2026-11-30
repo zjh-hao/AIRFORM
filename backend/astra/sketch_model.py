@@ -281,16 +281,18 @@ def _is_horizontal_z(clean_strokes, stats) -> bool:
     return bool(top_horiz and bot_horiz and opposite_diag)
 
 
-def _detect_heart(strokes, stats):
-    """Strict structural + Chamfer-distance detector for 1-stroke or 2-stroke hearts."""
+def _detect_heart(strokes, stats, relaxed: bool = False):
+    """Structural + Chamfer-distance detector for 1-stroke or 2-stroke hearts."""
     if len(strokes) > 2 or stats['span_y'] <= 1e-4:
         return None
     aspect = stats['span_x'] / stats['span_y']
-    if not (0.65 <= aspect <= 1.55):
+    min_aspect, max_aspect = (0.55, 1.75) if relaxed else (0.65, 1.55)
+    if not (min_aspect <= aspect <= max_aspect):
         return None
 
     if len(strokes) == 1:
-        if stats['closed_ratio'] > 0.35:
+        max_closed = 0.48 if relaxed else 0.35
+        if stats['closed_ratio'] > max_closed:
             return None
     else:
         # 2-stroke heart: endpoints of both halves meet near top cleft and bottom tip.
@@ -301,7 +303,8 @@ def _detect_heart(strokes, stats):
                     math.hypot(float(p0b[0] - p1b[0]), float(p0b[1] - p1b[1])))
         pair2 = max(math.hypot(float(p0a[0] - p1b[0]), float(p0a[1] - p1b[1])),
                     math.hypot(float(p0b[0] - p1a[0]), float(p0b[1] - p1a[1])))
-        if min(pair1, pair2) > 0.38 * stats['diag']:
+        pair_limit = (0.45 if relaxed else 0.38) * stats['diag']
+        if min(pair1, pair2) > pair_limit:
             return None
 
     pts = np.vstack(strokes)
@@ -309,17 +312,21 @@ def _detect_heart(strokes, stats):
     yn = (pts[:, 1] - stats['mn'][1]) / max(stats['span_y'], 1e-6)
 
     # Upper left and right lobes reach near top, while narrow center notch dips visibly below.
-    left_upper = yn[(xn < 0.40) & (yn > 0.50)]
-    right_upper = yn[(xn > 0.60) & (yn > 0.50)]
-    center_notch = yn[(np.abs(xn - 0.50) <= 0.075) & (yn > 0.40)]
-    bottom_pts = xn[yn < 0.22]
+    notch_band = 0.13 if relaxed else 0.075
+    left_upper = yn[(xn < 0.42) & (yn > 0.46)]
+    right_upper = yn[(xn > 0.58) & (yn > 0.46)]
+    center_notch = yn[(np.abs(xn - 0.50) <= notch_band) & (yn > 0.35)]
+    bottom_pts = xn[yn < (0.26 if relaxed else 0.22)]
     if not (len(left_upper) and len(right_upper) and len(center_notch) and len(bottom_pts)):
         return None
     lobe_peak = min(float(left_upper.max()), float(right_upper.max()))
     cleft_y = float(center_notch.min())
-    if lobe_peak < 0.84 or float(center_notch.max()) > 0.92 or lobe_peak - cleft_y < 0.12:
+    min_peak = 0.76 if relaxed else 0.84
+    min_dip = 0.07 if relaxed else 0.12
+    max_bottom_err = 0.25 if relaxed else 0.17
+    if lobe_peak < min_peak or float(center_notch.max()) > 0.94 or lobe_peak - cleft_y < min_dip:
         return None
-    if float(np.mean(np.abs(bottom_pts - 0.5))) > 0.17:
+    if float(np.mean(np.abs(bottom_pts - 0.5))) > max_bottom_err:
         return None
 
     # Bidirectional Chamfer distance to canonical heart contour
@@ -327,9 +334,130 @@ def _detect_heart(strokes, stats):
     diff = query[:, None, :] - _CANONICAL_HEART[None, :, :]
     dists = np.sqrt(np.sum(diff * diff, axis=-1))
     chamfer = 0.5 * (float(np.mean(dists.min(axis=1))) + float(np.mean(dists.min(axis=0))))
-    if chamfer > 0.145:
+    max_chamfer = 0.195 if relaxed else 0.145
+    if chamfer > max_chamfer:
         return None
-    return max(0.75, min(0.98, 1.0 - chamfer * 1.4))
+    return max(0.72, min(0.98, 1.0 - chamfer * 1.4))
+
+
+def _point_to_polyline_dist(pt: np.ndarray, poly: np.ndarray) -> float:
+    best = float('inf')
+    for i in range(len(poly) - 1):
+        a, b = poly[i], poly[i + 1]
+        ab = b - a
+        denom = float(ab[0] * ab[0] + ab[1] * ab[1])
+        if denom <= 1e-8:
+            d = math.hypot(float(pt[0] - a[0]), float(pt[1] - a[1]))
+        else:
+            t = max(0.0, min(1.0, float(((pt[0] - a[0]) * ab[0] + (pt[1] - a[1]) * ab[1]) / denom)))
+            proj_x = float(a[0] + t * ab[0])
+            proj_y = float(a[1] + t * ab[1])
+            d = math.hypot(float(pt[0]) - proj_x, float(pt[1]) - proj_y)
+        if d < best:
+            best = d
+    return best
+
+
+def _detect_snowflake(strokes, stats):
+    """Detect minimal 3..6 intersecting straight strokes ('米'-like star/snowflake)."""
+    if not (3 <= len(strokes) <= 6) or stats['diag'] <= 1e-4:
+        return None
+    center = (stats['mn'] + stats['mx']) * 0.5
+    angles = []
+    for st in strokes:
+        diffs = st[1:] - st[:-1]
+        seg_len = float(np.sum(np.hypot(diffs[:, 0], diffs[:, 1])))
+        chord = math.hypot(float(st[-1, 0] - st[0, 0]), float(st[-1, 1] - st[0, 1]))
+        if chord < 0.28 * stats['diag'] or chord / max(seg_len, 1e-6) < 0.70:
+            return None
+        if _point_to_polyline_dist(center, st) > 0.30 * stats['diag']:
+            return None
+        ang = math.degrees(math.atan2(float(st[-1, 1] - st[0, 1]), float(st[-1, 0] - st[0, 0]))) % 180.0
+        angles.append(ang)
+    angles.sort()
+    distinct = [angles[0]]
+    for a in angles[1:]:
+        if all(min(abs(a - d), 180.0 - abs(a - d)) >= 20.0 for d in distinct):
+            distinct.append(a)
+    if len(distinct) >= 3:
+        return 0.90
+    return None
+
+
+def _detect_simple_lightning(clean_strokes, stats):
+    """Detect simple 1-stroke vertical zigzag lightning bolts (distinct from Z)."""
+    if len(clean_strokes) != 1 or stats['closed_ratio'] <= 0.28 or stats['span_y'] <= 1e-4:
+        return None
+    if stats['span_y'] < 0.72 * stats['span_x'] or _is_horizontal_z(clean_strokes, stats):
+        return None
+    span = max(stats['span_x'], stats['span_y'], 1e-4)
+    poly = cv2.approxPolyDP(clean_strokes[0].reshape(-1, 1, 2), span * 0.07, False).reshape(-1, 2)
+    if not (4 <= len(poly) <= 7):
+        return None
+    dx = np.diff(poly[:, 0])
+    sig = dx[np.abs(dx) >= span * 0.05]
+    if len(sig) < 3:
+        return None
+    reversals = int(np.sum(sig[1:] * sig[:-1] < 0))
+    if reversals >= 2:
+        return 0.86
+    return None
+
+
+def _detect_simple_umbrella(strokes, stats):
+    """Detect 2-stroke umbrella: top curved canopy + vertical handle shaft."""
+    if len(strokes) != 2 or stats['span_y'] <= 1e-4 or stats['span_x'] <= 1e-4:
+        return None
+    s0, s1 = strokes
+    def span_box(st):
+        mn, mx = st.min(axis=0), st.max(axis=0)
+        return mn, mx, float(mx[0] - mn[0]), float(mx[1] - mn[1]), float(st[:, 1].mean()), float(st[:, 0].mean())
+
+    b0 = span_box(s0)
+    b1 = span_box(s1)
+    for canopy, shaft in ((b0, b1), (b1, b0)):
+        c_mn, c_mx, c_sx, c_sy, c_my, c_mx_avg = canopy
+        h_mn, h_mx, h_sx, h_sy, _, h_mx_avg = shaft
+        canopy_wide = c_sx >= 0.65 * stats['span_x'] and c_sx >= 1.15 * max(c_sy, 1e-4)
+        canopy_high = c_my >= stats['mn'][1] + 0.45 * stats['span_y']
+        shaft_tall = h_sy >= 0.48 * stats['span_y'] and h_sy >= 1.05 * max(h_sx, 1e-4)
+        shaft_below = h_mn[1] <= stats['mn'][1] + 0.28 * stats['span_y'] and h_mx[1] >= stats['mn'][1] + 0.45 * stats['span_y']
+        centered = abs(h_mx_avg - c_mx_avg) <= 0.32 * stats['span_x']
+        if canopy_wide and canopy_high and shaft_tall and shaft_below and centered:
+            return 0.86
+    return None
+
+
+SAKURAMACHI_MAGIC = frozenset({
+    'sun', 'moon', 'star', 'cloud', 'lightning', 'snowflake',
+    'umbrella', 'flower', 'butterfly', 'heart', 'crown',
+})
+
+SAKURAMACHI_ALIASES = {
+    'zigzag': 'lightning',
+    'squiggle': 'lightning',
+    'river': 'lightning',
+    'hurricane': 'lightning',
+    'bowtie': 'butterfly',
+    'angel': 'butterfly',
+    'bat': 'butterfly',
+    'bush': 'cloud',
+    'sheep': 'cloud',
+    'brain': 'cloud',
+    'broccoli': 'cloud',
+    'parachute': 'umbrella',
+    'mushroom': 'umbrella',
+    'jellyfish': 'umbrella',
+    'windmill': 'sun',
+    'wheel': 'sun',
+    'compass': 'sun',
+    'asterisk': 'snowflake',
+    'mountain': 'crown',
+    'castle': 'crown',
+    'clover': 'flower',
+    'lollipop': 'flower',
+    'fan': 'flower',
+}
 
 
 def _is_circular_outline(strokes, stats) -> bool:
@@ -412,7 +540,7 @@ class SketchRecognizer:
             'error': self._error,
         }
 
-    def _recognize_single(self, strokes, closed_hint: bool):
+    def _recognize_single(self, strokes, closed_hint: bool, scene_hint=None):
         stats = _stroke_geometry_stats(strokes)
 
         # Ignore tiny dots or single nearly-straight lines (let user finish multi-stroke T/H/A/X).
@@ -424,9 +552,10 @@ class SketchRecognizer:
         qd_probs = None
         ocr_text = ''
         ocr_conf = 0.0
+        relaxed = scene_hint == 'sakuramachi'
 
         qd_batch = _rasterize_quickdraw_batch(strokes) if self._qd_sess is not None else None
-        heart_conf = _detect_heart(strokes, stats)
+        heart_conf = _detect_heart(strokes, stats, relaxed=relaxed)
 
         with self._infer_lock:
             if qd_batch is not None:
@@ -434,7 +563,7 @@ class SketchRecognizer:
                 p0 = _softmax(logits[0])
                 p1 = _softmax(logits[1]) if logits.shape[0] > 1 else p0
                 qd_probs = 0.6 * p0 + 0.4 * p1
-                top_indices = np.argsort(-qd_probs)[:5]
+                top_indices = np.argsort(-qd_probs)[:6]
                 top_patterns = [
                     {'label': self._id2label.get(int(i), str(i)), 'prob': float(qd_probs[i])}
                     for i in top_indices
@@ -445,7 +574,7 @@ class SketchRecognizer:
                 or (
                     top_patterns
                     and top_patterns[0]['label'] in FAST_PATH_PATTERNS
-                    and top_patterns[0]['prob'] >= 0.82
+                    and top_patterns[0]['prob'] >= (0.72 if relaxed else 0.82)
                 )
             )
             if self._ocr_sess is not None and not skip_ocr:
@@ -472,7 +601,7 @@ class SketchRecognizer:
 
         decision = self._arbitrate(
             clean_ocr_strokes, top_patterns, qd_probs, ocr_text, ocr_conf,
-            stats, len(strokes), closed_hint, heart_conf,
+            stats, len(strokes), closed_hint, heart_conf, scene_hint=scene_hint,
         )
         if not decision:
             return {
@@ -490,7 +619,7 @@ class SketchRecognizer:
             'ocrConfidence': round(ocr_conf, 4),
         }
 
-    def recognize(self, raw_strokes, *, closed_hint: bool = False, fallback_strokes=None, fallback_closed_hint: bool = False):
+    def recognize(self, raw_strokes, *, closed_hint: bool = False, fallback_strokes=None, fallback_closed_hint: bool = False, scene_hint=None):
         started = time.perf_counter()
         strokes = _normalize_strokes(raw_strokes)
         fallback = _normalize_strokes(fallback_strokes) if fallback_strokes is not None else None
@@ -504,10 +633,10 @@ class SketchRecognizer:
                 'elapsedMs': round((time.perf_counter() - started) * 1000.0, 2),
             }
 
-        result = self._recognize_single(strokes, closed_hint)
+        result = self._recognize_single(strokes, closed_hint, scene_hint=scene_hint)
         used_fallback = False
         if not result.get('recognized') and fallback is not None:
-            fb_result = self._recognize_single(fallback, fallback_closed_hint)
+            fb_result = self._recognize_single(fallback, fallback_closed_hint, scene_hint=scene_hint)
             if fb_result.get('recognized'):
                 result = fb_result
                 used_fallback = True
@@ -519,11 +648,13 @@ class SketchRecognizer:
         }
 
     def _arbitrate(self, clean_strokes, top_patterns, qd_probs, ocr_text, ocr_conf,
-                   stats, stroke_count, closed_hint, heart_conf):
+                   stats, stroke_count, closed_hint, heart_conf, scene_hint=None):
+        relaxed = scene_hint == 'sakuramachi'
         # 0. Dedicated geometric heart check (QuickDraw lacks crisp heart classification).
         top1_qd = top_patterns[0] if top_patterns else {'label': '', 'prob': 0.0}
         if heart_conf is not None and not (
-            top1_qd['label'] in ('circle', 'square', 'triangle', 'star', 'moon', 'cloud') and top1_qd['prob'] >= 0.70
+            top1_qd['label'] in ('circle', 'square', 'triangle', 'star', 'moon', 'cloud')
+            and top1_qd['prob'] >= (0.76 if relaxed else 0.70)
         ):
             return {
                 'kind': 'pattern',
@@ -535,12 +666,37 @@ class SketchRecognizer:
                 'model': 'geometric-heart',
             }
 
+        # 0b. Sakuramachi low-difficulty structural detectors (snowflake, lightning, umbrella).
+        if relaxed:
+            snow_conf = _detect_snowflake(clean_strokes, stats)
+            if snow_conf is not None:
+                return {
+                    'kind': 'pattern', 'type': 'snowflake', 'char': None, 'label': 'snowflake',
+                    'displayName': DISPLAY_NAMES['snowflake'], 'confidence': snow_conf, 'model': 'geometric-snowflake',
+                }
+            bolt_conf = _detect_simple_lightning(clean_strokes, stats)
+            if bolt_conf is not None and not (len(ocr_text) == 1 and ocr_text.upper() == 'Z' and ocr_conf >= 0.72):
+                return {
+                    'kind': 'pattern', 'type': 'lightning', 'char': None, 'label': 'lightning',
+                    'displayName': DISPLAY_NAMES['lightning'], 'confidence': bolt_conf, 'model': 'geometric-lightning',
+                }
+            umb_conf = _detect_simple_umbrella(clean_strokes, stats)
+            if umb_conf is not None and not (len(ocr_text) == 1 and ocr_text.upper() in ('T', 'J') and ocr_conf >= 0.82):
+                return {
+                    'kind': 'pattern', 'type': 'umbrella', 'char': None, 'label': 'umbrella',
+                    'displayName': DISPLAY_NAMES['umbrella'], 'confidence': umb_conf, 'model': 'geometric-umbrella',
+                }
+
         # 1. Extract best QuickDraw pattern candidate with targeted shape aliases.
         best_pattern = None
         if top_patterns:
             top1_label, top1_prob = top1_qd['label'], top1_qd['prob']
-            if top1_label in QUICKDRAW_TYPE_MAP and top1_prob >= 0.34:
+            top1_thresh = 0.24 if relaxed else 0.34
+            if top1_label in QUICKDRAW_TYPE_MAP and top1_prob >= top1_thresh:
                 best_pattern = (top1_label, QUICKDRAW_TYPE_MAP[top1_label], top1_prob)
+            elif relaxed and top1_label in SAKURAMACHI_ALIASES and top1_prob >= 0.24:
+                mapped = SAKURAMACHI_ALIASES[top1_label]
+                best_pattern = (mapped, mapped, min(0.84, max(top1_prob, 0.45)))
             elif top1_label in ('bracelet', 'necklace') and _is_circular_outline(clean_strokes, stats):
                 circle_prob = float(qd_probs[self._label2id['circle']]) if (qd_probs is not None and 'circle' in self._label2id) else 0.0
                 if circle_prob >= 0.04 or top1_prob >= 0.55:
@@ -557,9 +713,16 @@ class SketchRecognizer:
                     best_pattern = ('moon', 'moon', max(moon_prob, min(top1_prob, 0.72)))
 
             if best_pattern is None:
-                for cand in top_patterns[1:4]:
-                    if cand['label'] in QUICKDRAW_TYPE_MAP and cand['prob'] >= 0.22:
-                        best_pattern = (cand['label'], QUICKDRAW_TYPE_MAP[cand['label']], cand['prob'])
+                cand_limit = 5 if relaxed else 4
+                cand_thresh = 0.14 if relaxed else 0.22
+                for cand in top_patterns[1:cand_limit]:
+                    lbl, prb = cand['label'], cand['prob']
+                    if lbl in QUICKDRAW_TYPE_MAP and prb >= cand_thresh:
+                        best_pattern = (lbl, QUICKDRAW_TYPE_MAP[lbl], prb)
+                        break
+                    if relaxed and lbl in SAKURAMACHI_ALIASES and prb >= 0.18:
+                        mapped = SAKURAMACHI_ALIASES[lbl]
+                        best_pattern = (mapped, mapped, prb)
                         break
 
         # 2. Check clean single handwritten letter/digit recognition from PP-OCRv4.
@@ -573,6 +736,20 @@ class SketchRecognizer:
                 valid_letter = ocr_conf >= 0.78 and aspect >= 0.16
             else:
                 valid_letter = True
+
+        # 2b. In Sakuramachi mode, prefer the strongest core magic class in QuickDraw probs when no strong letter exists.
+        if relaxed and best_pattern is None and qd_probs is not None and not (valid_letter and ocr_conf >= 0.78):
+            best_magic = None
+            best_magic_prob = 0.13
+            for qd_lbl in SAKURAMACHI_MAGIC:
+                idx = self._label2id.get(qd_lbl)
+                if idx is not None:
+                    prb = float(qd_probs[idx])
+                    if prb >= best_magic_prob:
+                        best_magic_prob = prb
+                        best_magic = (qd_lbl, qd_lbl, prb)
+            if best_magic is not None:
+                best_pattern = best_magic
 
         # 3. Arbitrate between QuickDraw sketch pattern and PP-OCRv4 letter.
         if best_pattern is not None:

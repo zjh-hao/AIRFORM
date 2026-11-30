@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {rng,texture,vec} from './model.js';
 import {SnowField,makeUmbrella,UMBRELLA} from './snow.js';
+import {createMagicChimes,createMagicWorld} from './magic-world.js';
 
 export const TOOLS=Object.freeze([
   {kind:'sun',label:'太阳',icon:'☼',distance:80,color:'#ffd580',sky:true},
@@ -11,7 +12,25 @@ export const TOOLS=Object.freeze([
   {kind:'snow',label:'雪花',icon:'❅',distance:12,color:'#d5f2ff',min:3,max:50},
   {kind:'umbrella',label:'雨伞',icon:'☂',distance:5,color:'#f3a1ab',min:2,max:55}
 ]);
-const toolByKind=new Map(TOOLS.map(tool=>[tool.kind,tool]));
+export const MAGIC_TOOLS=Object.freeze([
+  {kind:'flower',label:'花朵',icon:'❀',distance:5.5,color:'#ffb0d2',min:2,max:36,ground:true,magic:true},
+  {kind:'butterfly',label:'蝴蝶',icon:'❦',distance:6,color:'#8ae2ff',min:2,max:36,magic:true},
+  {kind:'heart',label:'爱心',icon:'♥',distance:6,color:'#ff7da6',min:2,max:36,magic:true},
+  {kind:'crown',label:'皇冠',icon:'♔',distance:6,color:'#ffe074',min:2,max:36,magic:true}
+]);
+const GLYPH_SHAPES=new Set(['sphere','cube','pyramid','diamond','hexagon','house','tree','smiley','hourglass']);
+const NON_TRAY_TOOLS=new Map([
+  ['sign',{kind:'sign',label:'霓虹字牌',color:'#7cf7ff'}],
+  ['glyph',{kind:'glyph',label:'魔法水晶',color:'#9be7ff'}],
+]);
+const toolByKind=new Map([...TOOLS,...MAGIC_TOOLS].map(tool=>[tool.kind,tool]));
+
+export function normalizeKind(kind){
+  if(kind==='snowflake')return 'snow';
+  if(kind==='letter')return 'sign';
+  if(GLYPH_SHAPES.has(kind))return 'glyph';
+  return kind;
+}
 
 const work=vec();
 const material=(color,extra={})=>new T.MeshStandardMaterial({color,roughness:.88,...extra});
@@ -207,6 +226,8 @@ export function createEffects(scene,lights,feedback,camera,quality) {
   sun.root.visible=moon.root.visible=false;
   const snow=new SnowField(group,quality);
   const audio=thunder();
+  const chimes=createMagicChimes(audio);
+  const magic=createMagicWorld(scene,{groundAt,camera,glowMap:commonGlow});
   const handled=new Map();
   let mode='sun',sequence=0,chosenUmbrella=null,clock=0;
 
@@ -231,8 +252,10 @@ export function createEffects(scene,lights,feedback,camera,quality) {
   };
 
   function apply(command) {
-    const {kind,position,direction,yaw=0,requestId}=command??{};
-    const tool=toolByKind.get(kind);
+    const rawKind=command?.kind;
+    const kind=normalizeKind(rawKind);
+    const {position,direction,yaw=0,requestId}=command??{};
+    const tool=toolByKind.get(kind)??NON_TRAY_TOOLS.get(kind);
     if(!tool||!isVec(position))return {ok:false,reason:'invalid-command'};
     if(requestId!==undefined&&handled.has(requestId))return handled.get(requestId);
     const id=++sequence;
@@ -245,8 +268,8 @@ export function createEffects(scene,lights,feedback,camera,quality) {
       body.direction=d.clone();body.root.position.copy(skyOrigin).addScaledVector(d,102);
       body.root.scale.setScalar(scale);
       mode=kind;
-      if(kind==='sun'){sunState.active=true;sunState.scale=scale;lights.day(d);feedback('太阳升起，街道逐渐转暖');}
-      else{moonState.active=true;lights.night(d);feedback('月亮升起，店灯逐渐亮起');}
+      if(kind==='sun'){sunState.active=true;sunState.scale=scale;lights.day(d);magic.spawnBurst(p,tool.color);chimes.play('sun');feedback('太阳升起，街道逐渐转暖');}
+      else{moonState.active=true;lights.night(d);magic.spawnBurst(p,tool.color);chimes.play('moon');feedback('月亮升起，店灯逐渐亮起');}
     }
     if(kind==='star'){
       const d=directionFor({position:p,direction});
@@ -256,20 +279,28 @@ export function createEffects(scene,lights,feedback,camera,quality) {
       const anchor=d.clone().multiplyScalar(95);
       root.position.copy(anchor).add(camera.position);root.scale.setScalar(scale);root.add(mesh,glow);root.traverse(o=>o.layers.set(1));
       add(stars,{root,mesh,glow,anchor,phase:seed%127,scale,id},28,removeStar);
-      mode='star';lights.night();feedback('星星已定在天空，夜色正在过渡');
+      mode='star';lights.night();magic.spawnBurst(p,tool.color);chimes.play('star');feedback('星星已定在天空，夜色正在过渡');
     }
     if(kind==='cloud'){
       const c=cloudModel(cloudGeo,seed,scale),random=rng(seed);
       c.root.position.copy(p);c.anchor=p;c.id=id;c.phase=random()*9;
       c.wind=.065+random()*.04;c.start=clock;
-      add(clouds,c,12,removeCloud);feedback('云朵已放置');
+      add(clouds,c,12,removeCloud);magic.spawnBurst(p,tool.color);chimes.play('cloud');feedback('云朵已放置');
     }
     if(kind==='lightning'){
+      const hitRadius=command?.fromSketch?10.0:5.3;
       let nearest=null,sq=Infinity;
       for(const c of clouds){
         c.root.updateWorldMatrix(true,false);
         const d=c.root.getWorldPosition(work).distanceToSquared(p);
-        if(d<=(5.3*c.scale)**2&&d<sq){sq=d;nearest=c;}
+        if(d<=(hitRadius*c.scale)**2&&d<sq){sq=d;nearest=c;}
+      }
+      if(!nearest&&command?.fromSketch&&clouds.length===0){
+        const autoCloud=cloudModel(cloudGeo,seed,scale),random=rng(seed);
+        autoCloud.root.position.copy(p);autoCloud.anchor=p.clone();autoCloud.id=++sequence;
+        autoCloud.phase=random()*9;autoCloud.wind=.065+random()*.04;autoCloud.start=clock;
+        add(clouds,autoCloud,12,removeCloud);
+        nearest=autoCloud;
       }
       if(!nearest){
         feedback('落点附近没有云，试着调节距离');
@@ -290,13 +321,43 @@ export function createEffects(scene,lights,feedback,camera,quality) {
     }
     if(kind==='snow'){
       snow.addZone(p,scale,id);
+      magic.spawnBurst(p,tool.color);chimes.play('snow');
       feedback('局部降雪已开始');
     }
     if(kind==='umbrella'){
       p.y=Math.max(groundAt(p.x,p.z)+UMBRELLA.minimumY,p.y);
       const u=makeUmbrella(p,scale,Number.isFinite(yaw)?yaw:0);u.id=id;
       add(umbrellas,u,6,removeUmbrella);
-      chosenUmbrella=u;feedback('雨伞已放置 · M 可移动');
+      chosenUmbrella=u;magic.spawnBurst(p,tool.color);chimes.play('umbrella');
+      feedback('雨伞已放置 · 握拳或按 M 可移动');
+    }
+    if(kind==='flower'){
+      magic.addFlower(p,scale,id);chimes.play('flower');
+      feedback('魔法樱花已绽放（可吸引蝴蝶绕飞）');
+    }
+    if(kind==='butterfly'){
+      magic.addButterfly(p,scale,id);chimes.play('butterfly');
+      feedback('魔法蝴蝶已振翅起舞');
+    }
+    if(kind==='heart'){
+      magic.addHeart(p,scale,id);chimes.play('heart');
+      feedback('心跳爱心已点亮');
+    }
+    if(kind==='crown'){
+      magic.addCrown(p,scale,id);chimes.play('crown');
+      feedback('金色皇冠已悬浮');
+    }
+    if(kind==='sign'){
+      const text=command?.text??command?.char??rawKind??'A';
+      const item=magic.addSign(p,text,scale,id);chimes.play('sign');
+      result.text=item.label;
+      feedback(`霓虹字牌「${item.label}」已升空`);
+    }
+    if(kind==='glyph'){
+      const shapeType=command?.shapeType??(GLYPH_SHAPES.has(rawKind)?rawKind:'diamond');
+      magic.addGlyph(p,shapeType,scale,id);chimes.play('glyph');
+      result.shapeType=shapeType;
+      feedback(`立体魔法水晶「${shapeType}」已召唤`);
     }
     if(requestId!==undefined){
       if(handled.size>=512)handled.delete(handled.keys().next().value);
@@ -325,6 +386,44 @@ export function createEffects(scene,lights,feedback,camera,quality) {
     chosenUmbrella=u;
     if(!quiet)feedback('雨伞已移到新位置');
     return true;
+  }
+
+  function nearestMovable(rayOrigin,rayDir){
+    let bestU=null,bestUSq=Infinity;
+    for(const u of umbrellas){
+      work.copy(u.root.position).sub(rayOrigin);
+      const d=work.dot(rayDir);
+      if(d<0.2)continue;
+      const off=work.addScaledVector(rayDir,-d).lengthSq();
+      if(off<bestUSq&&off<(2.1*u.scale)**2){bestUSq=off;bestU=u;}
+    }
+    if(bestU)return {kind:'umbrella',target:bestU,position:bestU.root.position,label:'雨伞'};
+    const magicHit=magic.nearestMovable(rayOrigin,rayDir,2.3);
+    if(magicHit)return {kind:magicHit.kind,target:magicHit,position:magicHit.anchor,label:toolByKind.get(magicHit.kind)?.label??magicHit.label??'魔法物体'};
+    let bestC=null,bestCSq=Infinity;
+    for(const c of clouds){
+      c.root.updateWorldMatrix(true,false);
+      work.copy(c.root.getWorldPosition(facing)).sub(rayOrigin);
+      const d=work.dot(rayDir);
+      if(d<0.5)continue;
+      const off=work.addScaledVector(rayDir,-d).lengthSq();
+      if(off<bestCSq&&off<(3.2*c.scale)**2){bestCSq=off;bestC=c;}
+    }
+    if(bestC)return {kind:'cloud',target:bestC,position:bestC.anchor,label:'云朵'};
+    return null;
+  }
+
+  function moveMovable(entry,p,yaw){
+    if(!entry||!isVec(p))return false;
+    if(entry.kind==='umbrella')return moveUmbrella(entry.target,p,yaw,true);
+    if(entry.kind==='cloud'){
+      const c=entry.target;
+      if(!clouds.includes(c))return false;
+      c.anchor.copy(p);
+      c.root.position.copy(p);
+      return true;
+    }
+    return magic.moveMovable(entry.target,p);
   }
 
   function step(dt,time){
@@ -379,6 +478,7 @@ export function createEffects(scene,lights,feedback,camera,quality) {
       a.core.material.opacity=f*.71;
     }
     snow.step(dt,umbrellas);
+    magic.step(dt,time,lights.state.value);
   }
 
   function reset(){
@@ -386,20 +486,21 @@ export function createEffects(scene,lights,feedback,camera,quality) {
     umbrellas.splice(0).forEach(removeUmbrella);blasts.splice(0).forEach(removeArc);
     chosenUmbrella=null;sunState.active=moonState.active=false;
     sunState.alpha=moonState.alpha=0;sun.root.visible=moon.root.visible=false;
-    snow.reset();audio.stop();lights.reset();mode='sun';
+    snow.reset();magic.reset();audio.stop();lights.reset();mode='sun';
   }
 
   function inspect(){
     const counts=snow.inspect();
+    const magicCounts=magic.inspect();
     return {
       daylight:lights.state.value,target:lights.state.target,flash:lights.state.flash,
       sun:sun.root.visible,moon:moon.root.visible,arcs:blasts.length,
       clouds:clouds.map(c=>({id:c.id,position:c.root.getWorldPosition(vec()).toArray(),flash:c.flash})),
       stars:stars.length,umbrellas:umbrellas.map(u=>({id:u.id,position:u.root.position.toArray()})),
-      audio:audio.stats(),...counts
+      audio:audio.stats(),...counts,...magicCounts
     };
   }
-  return {apply,step,reset,inspect,audio,nearestUmbrella,moveUmbrella,directionFor,findUmbrella:id=>umbrellas.find(u=>u.id===id),resize:(height)=>snow.resize(height)};
+  return {apply,step,reset,inspect,audio,chimes,nearestUmbrella,moveUmbrella,nearestMovable,moveMovable,directionFor,findUmbrella:id=>umbrellas.find(u=>u.id===id),resize:(height)=>snow.resize(height)};
 }
 
 

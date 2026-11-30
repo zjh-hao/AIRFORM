@@ -518,6 +518,137 @@ class AstraTests(unittest.TestCase):
         self.assertEqual(np.count_nonzero(out2), 1)
         self.assertEqual(int(out2[out2 > 0][0]), 950)
 
+    def test_scene_static_routes_and_traversal_guard(self):
+        with tempfile.TemporaryDirectory() as directory:
+            web_dir = Path(directory, 'web')
+            scene_dir = Path(directory, 'scene')
+            web_dir.mkdir()
+            (scene_dir / 'src').mkdir(parents=True)
+            (web_dir / 'index.html').write_text('web-home', encoding='utf-8')
+            (scene_dir / 'index.html').write_text('<h1>Sakuramachi</h1>', encoding='utf-8')
+            (scene_dir / 'src' / 'main.js').write_text('export const ok = 1;\n', encoding='utf-8')
+            (Path(directory) / 'secret.txt').write_text('top-secret', encoding='utf-8')
+
+            m = CaptureManager(FakeCamera)
+            server = ThreadingHTTPServer(('127.0.0.1', 0), lambda *args: None)
+            server.daemon_threads = True
+            port = server.server_address[1]
+            server.RequestHandlerClass = handler_for(m, web_dir, port, scene_directory=scene_dir)
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+            try:
+                host = {'Host': f'127.0.0.1:{port}'}
+                conn.request('GET', '/scene?input=astra', headers=host)
+                r_redir = conn.getresponse()
+                r_redir.read()
+                self.assertEqual(r_redir.status, 302)
+                self.assertEqual(r_redir.getheader('Location'), '/scene/?input=astra')
+
+                conn.request('GET', '/scene/', headers=host)
+                r_idx = conn.getresponse()
+                self.assertEqual(r_idx.status, 200)
+                self.assertIn(b'Sakuramachi', r_idx.read())
+                self.assertIn('text/html', r_idx.getheader('Content-Type'))
+
+                conn.request('GET', '/scene/src/main.js', headers=host)
+                r_js = conn.getresponse()
+                self.assertEqual(r_js.status, 200)
+                self.assertIn(b'export const ok = 1;', r_js.read())
+                self.assertIn('javascript', r_js.getheader('Content-Type'))
+
+                conn.request('GET', '/scene/../secret.txt', headers=host)
+                r_sec = conn.getresponse()
+                r_sec.read()
+                self.assertEqual(r_sec.status, 404)
+            finally:
+                conn.close()
+                server.shutdown(); server.server_close(); m.stop(shutdown=True)
+
+    def test_astra_lite_tracking_and_preview_endpoints(self):
+        class TrackedFakeCamera:
+            def __init__(self):
+                self.registration = SimpleNamespace(metadata={'width': 640, 'height': 480})
+                self.info = {'name': 'fake-tracked'}
+                self.seq = 0
+
+            def read(self):
+                time.sleep(0.005)
+                self.seq += 1
+                bgr = np.full((480, 640, 3), 64, np.uint8)
+                depth = np.full((480, 640), 750, np.uint16)
+                lm = [{'x': 0.5, 'y': 0.5, 'z': 0.0} for _ in range(21)]
+                tracking = {
+                    'landmarks': [lm],
+                    'worldLandmarks': [lm],
+                    'handedness': [[{'categoryName': 'Right', 'score': 0.99}]],
+                    'inferenceMs': 5.2,
+                    'preprocessMs': 1.1,
+                }
+                return bgr, depth, {'sequence': self.seq, 'host_pair_gap_ms': 2.0, 'tracking': tracking}
+
+            def close(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, 'index.html').write_text('ok', encoding='utf-8')
+            m = CaptureManager(TrackedFakeCamera)
+            server = ThreadingHTTPServer(('127.0.0.1', 0), lambda *args: None)
+            server.daemon_threads = True
+            port = server.server_address[1]
+            server.RequestHandlerClass = handler_for(m, directory, port)
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+            try:
+                headers = {
+                    'Host': f'127.0.0.1:{port}',
+                    'Origin': f'http://127.0.0.1:{port}',
+                    'Content-Type': 'application/json',
+                    'X-KineGlow-Client': '1',
+                }
+                conn.request('POST', '/api/astra/start', json.dumps({'lite': True}), headers)
+                r_start = conn.getresponse()
+                start_data = json.loads(r_start.read().decode())
+                self.assertEqual(r_start.status, 200)
+                sess = start_data['session']
+
+                conn.request('GET', f'/api/astra/tracking?session={sess}&after=0', headers={'Host': headers['Host']})
+                r_track = conn.getresponse()
+                track_data = json.loads(r_track.read().decode())
+                self.assertEqual(r_track.status, 200)
+                self.assertEqual(len(track_data['handDepths']), 1)
+                self.assertEqual(track_data['handDepths'][0]['tipMm'], 750.0)
+
+                for mode in ('color', 'depth', 'split'):
+                    conn.request('GET', f'/api/astra/preview?session={sess}&mode={mode}', headers={'Host': headers['Host']})
+                    r_prev = conn.getresponse()
+                    jpeg = r_prev.read()
+                    self.assertEqual(r_prev.status, 200)
+                    self.assertEqual(jpeg[:2], b'\xff\xd8')
+            finally:
+                conn.close()
+                server.shutdown(); server.server_close(); m.stop(shutdown=True)
+
+    def test_sakuramachi_relaxed_sketch_recognition(self):
+        rec = get_sketch_recognizer()
+        # 1. Minimal 3-stroke snowflake ('米')
+        snow = [[[-0.7, 0.0], [0.7, 0.0]], [[0.0, -0.7], [0.0, 0.7]], [[-0.5, -0.5], [0.5, 0.5]]]
+        self.assertEqual(rec.recognize(snow, scene_hint='sakuramachi').get('type'), 'snowflake')
+        # 2. Simple vertical zigzag lightning bolt
+        bolt = [[[0.15, 0.85], [-0.35, 0.2], [0.3, 0.15], [-0.15, -0.85]]]
+        self.assertEqual(rec.recognize(bolt, scene_hint='sakuramachi').get('type'), 'lightning')
+        # 3. Minimal 2-stroke umbrella
+        umb = [[[-0.75, 0.2], [0.0, 0.8], [0.75, 0.2]], [[0.0, 0.78], [0.0, -0.8], [0.22, -0.75]]]
+        self.assertEqual(rec.recognize(umb, scene_hint='sakuramachi').get('type'), 'umbrella')
+        # 4. Slightly gapped / lopsided heart succeeds in sakuramachi mode
+        ht = np.linspace(0.08, 2 * np.pi - 0.18, 36)
+        gapped_heart = np.stack([
+            16 * np.sin(ht) ** 3 / 18.0 * 1.15,
+            (13 * np.cos(ht) - 5 * np.cos(2 * ht) - 2 * np.cos(3 * ht) - np.cos(4 * ht)) / 18.0,
+        ], 1).tolist()
+        self.assertEqual(rec.recognize([gapped_heart], scene_hint='sakuramachi').get('type'), 'heart')
+
 
 if __name__ == '__main__':
     unittest.main()

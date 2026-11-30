@@ -14,7 +14,9 @@ dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(450px,100%);max-width:
 @media(max-height:620px) and (max-width:720px){.intro{top:38px}h1>span{display:inline}.steps,.lede{display:none}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
 button.identity{border:0;padding:0;background:transparent}
-#effects-open{margin-left:auto}#effects-open+#settings-open{margin-left:0}
+#effects-open{margin-left:auto}#effects-open~#sakuramachi-link,#effects-open~#settings-open{margin-left:0}
+#sakuramachi-link{border:1px solid var(--edge);background:#202428;color:var(--paper);padding:7px 12px;text-decoration:none;font:650 12px/1.35 "Segoe UI","Microsoft YaHei",sans-serif;display:inline-flex;align-items:center}
+#sakuramachi-link:hover{border-color:var(--lime);color:var(--lime)}
 #fx-library{inset:0;margin:auto;width:min(1080px,94vw);height:fit-content;max-height:90vh;border:1px solid var(--edge);border-top:2px solid var(--lime)}
 #fx-modes{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:18px 0}
 #fx-library #fx-modes button{justify-content:flex-start;font-size:18px;padding:8px 4px}

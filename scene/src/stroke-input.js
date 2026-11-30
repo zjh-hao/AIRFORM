@@ -1,6 +1,10 @@
 import {Vector3,Matrix4} from 'three';
 
-const tools=new Set(['sun','moon','star','cloud','lightning','snow','umbrella']);
+const tools=new Set([
+  'sun','moon','star','cloud','lightning','snow','snowflake','umbrella',
+  'flower','butterfly','heart','crown','sign','letter','glyph',
+  'sphere','cube','pyramid','diamond','hexagon','house','tree','smiley','hourglass'
+]);
 let adapters=0;
 
 /**
@@ -60,10 +64,15 @@ export function createStrokeInput(applyEffect,recognize) {
       try{classification=await recognize(projected,token.id);}
       catch{return {ok:false,reason:'recognition-error'};}
       if(stroke.epoch!==epoch)return {ok:false,reason:'stale-stroke'};
-      if(!tools.has(classification?.kind))return {ok:false,reason:'unknown-shape'};
+      const rawKind=classification?.kind;
+      if(!tools.has(rawKind))return {ok:false,reason:'unknown-shape'};
+      const kind=rawKind==='snowflake'?'snow':rawKind;
       return applyEffect({
-        kind:classification.kind,position:classification.kind==='lightning'?endpoint:center,
-        direction,scale:classification.scale,requestId:token.id
+        kind,position:kind==='lightning'?endpoint:center,
+        direction,scale:classification.scale,
+        text:classification.text??classification.char,
+        shapeType:classification.shapeType,
+        requestId:token.id
       });
     });
     completed.set(token,result);

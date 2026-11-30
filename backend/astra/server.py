@@ -16,7 +16,7 @@ import webbrowser
 from functools import partial
 from http.client import HTTPConnection, HTTPException
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import cv2
 import numpy as np
@@ -29,8 +29,25 @@ from .sketch_model import get_sketch_recognizer
 
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / 'web/dist'
+SCENE_DIR = ROOT / 'scene'
 LEASE_SECONDS = 15
 SERVER_NAME = 'AIRFORM-Astra-Python'
+
+SCENE_CONTENT_TYPES = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.woff2': 'font/woff2',
+    '.txt': 'text/plain; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.svg': 'image/svg+xml',
+    '.wasm': 'application/wasm',
+    '.glb': 'model/gltf-binary',
+}
 
 
 def pack_frame(bgr, depth, metadata):
@@ -40,6 +57,84 @@ def pack_frame(bgr, depth, metadata):
     header = json.dumps({**metadata, 'version': 1, 'jpeg_bytes': jpeg.nbytes,
                          'depth_bytes': depth.nbytes}, separators=(',', ':')).encode()
     return struct.pack('<I', len(header)) + header + jpeg.tobytes() + depth.astype('<u2', copy=False).tobytes()
+
+
+def _sample_landmark_depth_mm(depth, point):
+    if depth is None or not isinstance(point, dict):
+        return None
+    px, py = point.get('x'), point.get('y')
+    if px is None or py is None or not (0.0 <= px <= 1.0 and 0.0 <= py <= 1.0):
+        return None
+    h, w = depth.shape[:2]
+    u = min(w - 1, max(0, int(round(px * w))))
+    v = min(h - 1, max(0, int(round(py * h))))
+    patch = depth[max(0, v - 2):min(h, v + 3), max(0, u - 2):min(w, u + 3)]
+    vals = patch[(patch >= 220) & (patch <= 3800)]
+    if vals.size < 3:
+        return None
+    vals.sort()
+    # Keep nearest foreground cluster (<= 22mm step, <= 65mm total span)
+    start = 0
+    for i in range(1, vals.size):
+        if int(vals[i]) - int(vals[i - 1]) > 22 or int(vals[i]) - int(vals[start]) > 65:
+            if i - start >= 3:
+                return float(np.median(vals[start:i]))
+            start = i
+    cluster = vals[start:]
+    return float(np.median(cluster)) if cluster.size >= 3 else None
+
+
+def _sample_hand_depth_mm(depth, hand):
+    if depth is None or not isinstance(hand, list) or len(hand) < 21:
+        return None
+    tip_mm = _sample_landmark_depth_mm(depth, hand[8])
+    if tip_mm is not None:
+        return {'tipMm': round(tip_mm, 1), 'source': '指尖实测'}
+    palm_vals = []
+    for idx in (7, 9, 5, 13, 0):
+        mm = _sample_landmark_depth_mm(depth, hand[idx])
+        if mm is not None:
+            palm_vals.append(mm)
+    if palm_vals:
+        palm_vals.sort()
+        return {'tipMm': round(float(palm_vals[len(palm_vals) // 2]), 1), 'source': '掌心深度辅助'}
+    return None
+
+
+def _render_preview_jpeg(bgr, depth, mode='color'):
+    if bgr is None and depth is None:
+        return None
+
+    def make_color(w, h):
+        if bgr is None:
+            return np.full((h, w, 3), 24, dtype=np.uint8)
+        small = cv2.resize(bgr, (w, h), interpolation=cv2.INTER_AREA)
+        return cv2.flip(small, 1)
+
+    def make_depth(w, h):
+        if depth is None:
+            return np.full((h, w, 3), 24, dtype=np.uint8)
+        d = cv2.resize(depth, (w, h), interpolation=cv2.INTER_NEAREST)
+        d = cv2.flip(d, 1)
+        valid = (d >= 200) & (d <= 3500)
+        norm = np.clip((d.astype(np.float32) - 250.0) / 1450.0, 0.0, 1.0)
+        u8 = (np.round((1.0 - norm) * 255.0)).astype(np.uint8)
+        colored = cv2.applyColorMap(u8, cv2.COLORMAP_TURBO)
+        colored[~valid] = (32, 22, 16)
+        return colored
+
+    if mode == 'depth':
+        canvas = make_depth(320, 240)
+    elif mode == 'split':
+        left = make_color(240, 180)
+        right = make_depth(240, 180)
+        canvas = np.hstack([left, right])
+        canvas[:, 239:241] = (180, 210, 230)
+    else:
+        canvas = make_color(320, 240)
+
+    ok, jpeg = cv2.imencode('.jpg', canvas, [cv2.IMWRITE_JPEG_QUALITY, 68])
+    return jpeg.tobytes() if ok else None
 
 
 class CaptureManager:
@@ -59,10 +154,13 @@ class CaptureManager:
         self.session = None
         self.error = None
         self.packet = None
+        self.tracking_packet = None
+        self.latest_bgr = None
+        self.latest_depth = None
         self.sequence = 0
         self.captured_at = 0
 
-    def start(self, mode='VIDEO', delegate='GPU'):
+    def start(self, mode='VIDEO', delegate='GPU', lite=False):
         if mode not in ('VIDEO', 'IMAGE'):
             raise ValueError('Invalid Astra inference mode')
         if delegate not in ('GPU', 'CPU'):
@@ -72,11 +170,13 @@ class CaptureManager:
                 if self.thread and self.thread.is_alive():
                     raise RuntimeError('Astra is already in use; stop the other page/session first')
                 self.session = secrets.token_urlsafe(24)
-                self.error, self.packet, self.sequence = None, None, 0
+                self.error = self.packet = self.tracking_packet = None
+                self.latest_bgr = self.latest_depth = None
+                self.sequence = 0
                 self.stop_event = threading.Event()
                 self.ready = threading.Event()
                 self.last_request = time.monotonic()
-                self.thread = threading.Thread(target=self._capture, args=(mode, delegate),
+                self.thread = threading.Thread(target=self._capture, args=(mode, delegate, bool(lite)),
                                                name='astra-capture', daemon=True)
                 self.thread.start()
             if not self.ready.wait(32):
@@ -88,7 +188,7 @@ class CaptureManager:
                 self.last_request = time.monotonic()
                 return {'session': self.session, **self.metadata}
 
-    def _capture(self, mode, delegate):
+    def _capture(self, mode, delegate, lite=False):
         camera = None
         try:
             tracker = GpuHandTracker if delegate == 'GPU' else HandTracker
@@ -101,9 +201,25 @@ class CaptureManager:
                     raise RuntimeError('Astra session expired; camera released')
                 bgr, depth, timing = camera.read()
                 sequence = timing.get('sequence', self.sequence + 1)
-                packet = pack_frame(bgr, depth, {**self.metadata, **timing, 'sequence': sequence})
+                tracking = timing.get('tracking')
+                landmarks = tracking.get('landmarks', []) if isinstance(tracking, dict) else []
+                hand_depths = [_sample_hand_depth_mm(depth, hand) for hand in landmarks]
+                tracking_payload = {
+                    'sequence': sequence,
+                    'width': int(depth.shape[1]),
+                    'height': int(depth.shape[0]),
+                    'host_pair_gap_ms': timing.get('host_pair_gap_ms', 0.0),
+                    'tracking': tracking,
+                    'handDepths': hand_depths,
+                }
+                tracking_bytes = json.dumps(tracking_payload, separators=(',', ':')).encode()
+                packet = None if lite else pack_frame(bgr, depth, {**self.metadata, **timing, 'sequence': sequence})
                 with self.changed:
-                    self.packet, self.sequence = packet, sequence
+                    self.packet = packet
+                    self.tracking_packet = tracking_bytes
+                    self.latest_bgr = bgr
+                    self.latest_depth = depth
+                    self.sequence = sequence
                     self.captured_at = time.monotonic()
                     self.ready.set()
                     self.changed.notify_all()
@@ -117,7 +233,7 @@ class CaptureManager:
                 self.ready.set()
                 self.changed.notify_all()
 
-    def frame(self, session, after):
+    def _wait_ready_slot(self, session, after):
         with self.changed:
             self._authorize(session)
             self.last_request = time.monotonic()
@@ -125,11 +241,36 @@ class CaptureManager:
             self._authorize(session)
             if self.error:
                 raise RuntimeError(self.error)
-            if self.stop_event.is_set() or not self.packet:
+            if self.stop_event.is_set() or self.sequence == 0:
                 raise RuntimeError('Astra has stopped')
             if time.monotonic() - self.captured_at > 1:
                 raise RuntimeError('Astra stream is stale; stop and reconnect the camera')
-            return self.packet if self.sequence > after else None
+            return self.sequence > after
+
+    def frame(self, session, after):
+        with self.changed:
+            fresh = self._wait_ready_slot(session, after)
+            if not self.packet:
+                raise RuntimeError('Astra has stopped')
+            return self.packet if fresh else None
+
+    def tracking(self, session, after):
+        with self.changed:
+            fresh = self._wait_ready_slot(session, after)
+            if not self.tracking_packet:
+                raise RuntimeError('Astra has stopped')
+            return self.tracking_packet if fresh else None
+
+    def preview(self, session, mode='color'):
+        with self.changed:
+            self._authorize(session)
+            self.last_request = time.monotonic()
+            if self.error:
+                raise RuntimeError(self.error)
+            if self.stop_event.is_set():
+                raise RuntimeError('Astra has stopped')
+            bgr, depth = self.latest_bgr, self.latest_depth
+        return _render_preview_jpeg(bgr, depth, mode)
 
     def _authorize(self, session):
         if not session or session != self.session:
@@ -149,13 +290,15 @@ class CaptureManager:
             if thread.is_alive():
                 raise RuntimeError('Camera is still releasing; do not open another capture process')
             with self.changed:
-                self.thread = self.packet = None
+                self.thread = self.packet = self.tracking_packet = None
+                self.latest_bgr = self.latest_depth = None
                 self.session = None
 
 
-def handler_for(manager, directory, port, sketch_recognizer=None):
+def handler_for(manager, directory, port, sketch_recognizer=None, scene_directory=SCENE_DIR):
     allowed_hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
     recognizer = sketch_recognizer or get_sketch_recognizer()
+    scene_root = Path(scene_directory).resolve() if scene_directory else None
 
     class Handler(SimpleHTTPRequestHandler):
         server_version = SERVER_NAME
@@ -181,13 +324,13 @@ def handler_for(manager, directory, port, sketch_recognizer=None):
                 return False
             return True
 
-        def _send(self, data, content_type='application/json', status=200):
+        def _send(self, data, content_type='application/json', status=200, cache_control='no-store'):
             try:
                 self.send_response(status)
                 if status != 204:
                     self.send_header('Content-Type', content_type)
                     self.send_header('Content-Length', str(len(data)))
-                self.send_header('Cache-Control', 'no-store')
+                self.send_header('Cache-Control', cache_control)
                 self.send_header('X-Content-Type-Options', 'nosniff')
                 self.end_headers()
                 if status != 204 and data:
@@ -197,6 +340,25 @@ def handler_for(manager, directory, port, sketch_recognizer=None):
 
         def _json(self, data, status=200):
             self._send(json.dumps(data).encode(), status=status)
+
+        def _serve_scene(self, route_path):
+            if scene_root is None or not scene_root.is_dir():
+                self.send_error(404)
+                return
+            rel_raw = unquote(route_path[len('/scene/'):]).lstrip('/')
+            if not rel_raw:
+                rel_raw = 'index.html'
+            candidate = (scene_root / rel_raw).resolve()
+            if not candidate.is_relative_to(scene_root) or not candidate.is_file():
+                self.send_error(404)
+                return
+            mime = SCENE_CONTENT_TYPES.get(candidate.suffix.lower(), 'application/octet-stream')
+            try:
+                payload = candidate.read_bytes()
+            except OSError:
+                self.send_error(404)
+                return
+            self._send(payload, mime, 200, cache_control='no-cache')
 
         def do_GET(self):
             if not self._check_host():
@@ -210,10 +372,35 @@ def handler_for(manager, directory, port, sketch_recognizer=None):
                     self._json({'error': str(error)}, 409)
                     return
                 self._send(packet or b'', 'application/octet-stream', 200 if packet else 204)
+            elif route.path == '/api/astra/tracking':
+                query = parse_qs(route.query)
+                try:
+                    packet = manager.tracking(query.get('session', [''])[0], int(query.get('after', ['0'])[0]))
+                except (RuntimeError, ValueError, PermissionError) as error:
+                    self._json({'error': str(error)}, 409)
+                    return
+                self._send(packet or b'', 'application/json', 200 if packet else 204)
+            elif route.path == '/api/astra/preview':
+                query = parse_qs(route.query)
+                try:
+                    jpeg = manager.preview(query.get('session', [''])[0], query.get('mode', ['color'])[0])
+                except (RuntimeError, ValueError, PermissionError) as error:
+                    self._json({'error': str(error)}, 409)
+                    return
+                self._send(jpeg or b'', 'image/jpeg', 200 if jpeg else 204)
             elif route.path == '/api/sketch/status':
                 self._json(recognizer.status())
             elif route.path.startswith('/api/'):
                 self.send_error(404)
+            elif route.path == '/scene':
+                location = '/scene/' + (f'?{route.query}' if route.query else '')
+                self.send_response(302)
+                self.send_header('Location', location)
+                self.send_header('Content-Length', '0')
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+            elif route.path.startswith('/scene/'):
+                self._serve_scene(route.path)
             else:
                 super().do_GET()
 
@@ -237,7 +424,11 @@ def handler_for(manager, directory, port, sketch_recognizer=None):
                 if not isinstance(body, dict):
                     raise ValueError('Expected a JSON object')
                 if self.path == '/api/astra/start':
-                    self._json(manager.start(body.get('inference', 'VIDEO'), body.get('delegate', 'GPU')))
+                    self._json(manager.start(
+                        body.get('inference', 'VIDEO'),
+                        body.get('delegate', 'GPU'),
+                        lite=bool(body.get('lite', False)),
+                    ))
                 elif self.path == '/api/astra/stop':
                     manager.stop(body.get('session'))
                     self._json({'stopped': True})
@@ -247,6 +438,7 @@ def handler_for(manager, directory, port, sketch_recognizer=None):
                         closed_hint=bool(body.get('closedHint', False)),
                         fallback_strokes=body.get('fallbackStrokes'),
                         fallback_closed_hint=bool(body.get('fallbackClosedHint', False)),
+                        scene_hint=body.get('sceneHint'),
                     )
                     self._json(result)
                 else:
@@ -260,9 +452,9 @@ def handler_for(manager, directory, port, sketch_recognizer=None):
         def log_request(self, code='-', size='-'):
             # A frame request happens many times/second; keep console output
             # useful and never log the per-session token in its query string.
-            if urlsplit(self.path).path == '/api/astra/frame':
+            if urlsplit(self.path).path in ('/api/astra/frame', '/api/astra/tracking', '/api/astra/preview'):
                 if isinstance(code, int) and code >= 400:
-                    self.log_message('Astra frame request: HTTP %s', code)
+                    self.log_message('Astra stream request: HTTP %s', code)
                 return
             super().log_request(code, size)
 
@@ -352,6 +544,8 @@ def main():
         webbrowser.open(url)
         return
     print(f'AIRFORM Astra Python: {url} (camera opens only after Start)', flush=True)
+    if SCENE_DIR.is_dir():
+        print(f'AIRFORM Sakuramachi: http://127.0.0.1:{port}/scene/?input=astra', flush=True)
     threading.Thread(target=get_sketch_recognizer().status, name='sketch-warmup', daemon=True).start()
     if args.open_browser:
         webbrowser.open(url)

@@ -52,14 +52,17 @@ ctx.sky = sky;
 window.__ctx = ctx; window.THREE = THREE;
 
 let inputs;
+let astraPerfActive = false;
 function resize() {
   const fixed=SHOT||params.get('render')==='1080';
   const w=fixed?Number(params.get('w')||1920):innerWidth,h=fixed?Number(params.get('h')||1080):innerHeight;
+  const pr = astraPerfActive && !fixed && !params.has('q') ? Math.min(quality.pixelRatio, 0.85) : quality.pixelRatio;
   renderer.setSize(w,h,false);
   camera.aspect = w / h; camera.updateProjectionMatrix();
-  pipeline.setSize(w, h, quality.pixelRatio);
+  pipeline.setSize(w, h, pr);
   ctx.wires.setResolution(pipeline.size.x, pipeline.size.y);
   inputs?.resize(h);
+  inputs?.resizeOverlay?.(w, h);
 }
 addEventListener('resize', resize);
 resize();
@@ -140,11 +143,14 @@ let last=0,frames=0,elapsed=0,lastShadow=-Infinity;
 const shadowEye=new THREE.Vector3(),shadowLook=new THREE.Vector3(),look=new THREE.Vector3();
 function frame(now){
   const dt=SHOT||!last?0:Math.min(.1,(now-last)*.001);last=now;
+  const wantPerf = Boolean(inputs?.isAstraRunning?.()) && !SHOT && !params.has('q');
+  if(wantPerf!==astraPerfActive){astraPerfActive=wantPerf;resize();}
   if(!SHOT)player.update(dt);
   simT+=dt;ctx.physics.refreshDynamic();stepUpdates(dt,simT);
   inputs.step(dt,simT);audio.update(camera,dt);camera.getWorldDirection(look);
   // Keep the light-space projection paired with its shadow texture between refreshes.
-  const shadowDue=now-lastShadow>=1000/30 || camera.position.distanceToSquared(shadowEye)>1 || look.dot(shadowLook)<.98;
+  const shadowMs=astraPerfActive?1000/6:1000/30;
+  const shadowDue=now-lastShadow>=shadowMs || camera.position.distanceToSquared(shadowEye)>1 || look.dot(shadowLook)<.98;
   if(shadowDue){lastShadow=now;shadowEye.copy(camera.position);shadowLook.copy(look);}
   sky.update(simT,camera,shadowDue);
   renderer.info.reset();pipeline.render(scene,camera,sunDir,simT,shadowDue);
