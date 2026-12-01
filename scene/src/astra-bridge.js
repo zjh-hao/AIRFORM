@@ -3,6 +3,7 @@ import * as T from 'three';
 const SKETCH_SETTLE_MS = 850;
 const MULTI_STROKE_WINDOW_MS = 4500;
 const MAX_PENDING_STROKES = 12;
+const ASTRA_DRAW_GAIN = 0.5;
 
 const FINGER_JOINTS = [
   [8, 6, 5],
@@ -224,6 +225,7 @@ export function createAstraBridge({
   let lastHandAnchor = null;
 
   let activeScreenStroke = null;
+  let astraDrawOrigin = null;
   let pendingScreenStrokes = [];
   let firstPendingAt = 0;
   let settleTimer = null;
@@ -288,9 +290,9 @@ export function createAstraBridge({
     return lastCursorWorld;
   }
 
-  function appendScreenPoint(stroke, px, py) {
+  function appendScreenPoint(stroke, px, py, minSpacing = 4) {
     const last = stroke.at(-1);
-    if (last && Math.hypot(px - last[0], py - last[1]) < 4) return;
+    if (last && Math.hypot(px - last[0], py - last[1]) < minSpacing) return;
     if (stroke.length < 512) stroke.push([px, py]);
   }
 
@@ -313,7 +315,8 @@ export function createAstraBridge({
       );
 
       if (drawingActive && activeScreenStroke) {
-        appendScreenPoint(activeScreenStroke, dispNormX * viewW, dispNormY * viewH);
+        const minSpacing = astraDrawOrigin ? 4 * ASTRA_DRAW_GAIN : 4;
+        appendScreenPoint(activeScreenStroke, dispNormX * viewW, dispNormY * viewH, minSpacing);
       }
     } else {
       root.visible = false;
@@ -470,6 +473,7 @@ export function createAstraBridge({
     pendingScreenStrokes = [];
     firstPendingAt = 0;
     lockedDepthM = null;
+    astraDrawOrigin = null;
 
     const strokes2d = screenStrokesToModel(batch, viewW, viewH);
     if (!strokes2d.length) return null;
@@ -525,13 +529,18 @@ export function createAstraBridge({
     firstPendingAt = 0;
     lockedDepthM = null;
     activeScreenStroke = null;
+    astraDrawOrigin = null;
   }
 
   function finishCurrentStroke() {
     if (!activeScreenStroke) return;
     const pts = activeScreenStroke;
     activeScreenStroke = null;
-    if (pts.length < 4) return;
+    if (pts.length < 4) {
+      if (pendingScreenStrokes.length) scheduleSettle();
+      else cancelPendingStrokes();
+      return;
+    }
 
     const now = performance.now();
     if (!firstPendingAt || now - firstPendingAt > MULTI_STROKE_WINDOW_MS) {
@@ -604,13 +613,6 @@ export function createAstraBridge({
     const tip = hand[8];
     const normX = mapComfortX(1 - tip.x);
     const normY = mapComfortY(tip.y);
-    if (!hasCursor) {
-      dispNormX = normX;
-      dispNormY = normY;
-    }
-    hasCursor = true;
-    targetNormX = normX;
-    targetNormY = normY;
 
     if (depthEntry && Number.isFinite(depthEntry.tipMm)) {
       lastTipMm = Math.round(depthEntry.tipMm);
@@ -661,7 +663,9 @@ export function createAstraBridge({
         if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
         settleDeadlineAt = 0;
         if (lockedDepthM === null) lockedDepthM = sceneDistance;
-        activeScreenStroke = [[normX * viewW, normY * viewH]];
+        // All strokes in one sketch share a start point for the movement gain.
+        astraDrawOrigin ??= { x: normX, y: normY };
+        activeScreenStroke = [];
       } else if (!wantDraw && drawingActive) {
         if (!pinchLostAt) pinchLostAt = now;
         if (now - pinchLostAt >= (gestureStyle === 'index' ? 140 : 240)) {
@@ -672,6 +676,21 @@ export function createAstraBridge({
       } else if (wantDraw && drawingActive) {
         pinchLostAt = 0;
       }
+    }
+
+    const origin = grabbing ? null : astraDrawOrigin;
+    targetNormX = origin ? T.MathUtils.lerp(origin.x, normX, ASTRA_DRAW_GAIN) : normX;
+    targetNormY = origin ? T.MathUtils.lerp(origin.y, normY, ASTRA_DRAW_GAIN) : normY;
+    if (!hasCursor) {
+      dispNormX = targetNormX;
+      dispNormY = targetNormY;
+    }
+    hasCursor = true;
+    if (activeScreenStroke?.length === 0) {
+      // Start the stroke at the mapped position so filter lag cannot add a stray first segment.
+      dispNormX = targetNormX;
+      dispNormY = targetNormY;
+      activeScreenStroke.push([targetNormX * viewW, targetNormY * viewH]);
     }
 
     gestureState = grabbing ? 'Grabbing' : drawingActive ? 'Pinching' : 'Idle';
@@ -814,6 +833,8 @@ export function createAstraBridge({
     drawingActive = false;
     pinchLostAt = 0;
     activeScreenStroke = null;
+    if (pendingScreenStrokes.length) scheduleSettle();
+    else cancelPendingStrokes();
     emitState();
     onTelemetry?.(telemetrySnapshot());
     feedback(gestureStyle === 'index'
@@ -824,6 +845,7 @@ export function createAstraBridge({
   canvas.addEventListener('mousedown', (e) => {
     if (!drawMode || e.button !== 0) return;
     e.stopImmediatePropagation();
+    astraDrawOrigin = null;
     drawingActive = true;
     effects.audio?.arm?.();
     effects.chimes?.arm?.();

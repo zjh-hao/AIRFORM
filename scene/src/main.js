@@ -52,14 +52,12 @@ ctx.sky = sky;
 window.__ctx = ctx; window.THREE = THREE;
 
 let inputs;
-let astraPerfActive = false;
 function resize() {
   const fixed=SHOT||params.get('render')==='1080';
   const w=fixed?Number(params.get('w')||1920):innerWidth,h=fixed?Number(params.get('h')||1080):innerHeight;
-  const pr = astraPerfActive && !fixed && !params.has('q') ? Math.min(quality.pixelRatio, 0.85) : quality.pixelRatio;
   renderer.setSize(w,h,false);
   camera.aspect = w / h; camera.updateProjectionMatrix();
-  pipeline.setSize(w, h, pr);
+  pipeline.setSize(w, h, quality.pixelRatio);
   ctx.wires.setResolution(pipeline.size.x, pipeline.size.y);
   inputs?.resize(h);
   inputs?.resizeOverlay?.(w, h);
@@ -139,24 +137,37 @@ function stepUpdates(dt, t) {
 window.__sim = (target) => { let t = 0; const dt = 1 / 30; while (t < target) { stepUpdates(dt, t); t += dt; } simT = target; stepUpdates(0, simT); };
 
 
-let last=0,frames=0,elapsed=0,lastShadow=-Infinity;
+const FRAME_INTERVAL_MS = 1000 / 70;
+let nextFrameAt = 0;
+let last=0,frames=0,metricsStart=0,lastShadow=-Infinity;
 const shadowEye=new THREE.Vector3(),shadowLook=new THREE.Vector3(),look=new THREE.Vector3();
 function frame(now){
+  requestAnimationFrame(frame);
+  if (now < nextFrameAt) return;
+  // Keep the target cadence across refresh ticks and skip missed slots after a stall.
+  nextFrameAt = now + FRAME_INTERVAL_MS - ((now - nextFrameAt) % FRAME_INTERVAL_MS);
   const dt=SHOT||!last?0:Math.min(.1,(now-last)*.001);last=now;
-  const wantPerf = Boolean(inputs?.isAstraRunning?.()) && !SHOT && !params.has('q');
-  if(wantPerf!==astraPerfActive){astraPerfActive=wantPerf;resize();}
   if(!SHOT)player.update(dt);
   simT+=dt;ctx.physics.refreshDynamic();stepUpdates(dt,simT);
   inputs.step(dt,simT);audio.update(camera,dt);camera.getWorldDirection(look);
   // Keep the light-space projection paired with its shadow texture between refreshes.
-  const shadowMs=astraPerfActive?1000/6:1000/30;
+  const shadowMs=1000/30;
   const shadowDue=now-lastShadow>=shadowMs || camera.position.distanceToSquared(shadowEye)>1 || look.dot(shadowLook)<.98;
   if(shadowDue){lastShadow=now;shadowEye.copy(camera.position);shadowLook.copy(look);}
   sky.update(simT,camera,shadowDue);
   renderer.info.reset();pipeline.render(scene,camera,sunDir,simT,shadowDue);
   stats.calls=renderer.info.render.calls;stats.triangles=renderer.info.render.triangles;
-  if(params.has('perf')){frames++;elapsed+=dt;if(elapsed>.65){$('metrics').textContent=Math.round(frames/elapsed)+' FPS · '+pipeline.size.x+'×'+pipeline.size.y;$('metrics').hidden=false;frames=0;elapsed=0;}}
-  requestAnimationFrame(frame);
+  if (params.has('perf')) {
+    if (!metricsStart) metricsStart = now;
+    else frames++;
+    const elapsedMs = now - metricsStart;
+    if (elapsedMs >= 1000) {
+      $('metrics').textContent = Math.round(frames * 1000 / elapsedMs) + ' FPS · ' + pipeline.size.x + '×' + pipeline.size.y;
+      $('metrics').hidden = false;
+      frames = 0;
+      metricsStart = now;
+    }
+  }
 }
 async function start(){
   await build();if(errors.length)throw Error(errors.map(e=>e.module+': '+e.message).join('\n'));
