@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { CRYSTAL_FACE_LAYER } from './station/core/renderer.js';
 
 const TAU = Math.PI * 2;
 const WORK_A = new T.Vector3();
@@ -713,17 +714,25 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
       metalness: 0.18,
       transparent: true,
       opacity: 0.82,
+      // Preserve the colour pass's occlusion when crystal faces intersect.
+      depthWrite: true,
     });
-    const body = new T.Mesh(geo, mat);
-    g.add(body);
+    let wire;
     if (shapeType !== 'sphere') {
-      const wire = new T.LineSegments(
-        new T.EdgesGeometry(geo),
+      const edges = new T.EdgesGeometry(geo);
+      geo.computeBoundingSphere();
+      // Sort the wire and face at the same depth, with the wire drawn first.
+      edges.boundingSphere = geo.boundingSphere.clone();
+      wire = new T.LineSegments(
+        edges,
         new T.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.68, toneMapped: false, fog: false })
       );
       wire.layers.set(1);
-      g.add(wire);
     }
+    const body = new T.Mesh(geo, mat);
+    body.layers.set(CRYSTAL_FACE_LAYER);
+    g.add(body);
+    if (wire) g.add(wire);
     const glow = new T.Sprite(new T.SpriteMaterial({
       map: glowMap,
       color: col,
