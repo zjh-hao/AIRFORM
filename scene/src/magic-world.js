@@ -104,16 +104,28 @@ function makeSignTexture(text, accent = '#7cf7ff') {
   c.strokeRect(18, 18, 220, 220);
   c.globalAlpha = 1;
 
-  c.font = '900 154px "Bahnschrift","Segoe UI","Microsoft YaHei UI",sans-serif';
   c.textAlign = 'center';
   c.textBaseline = 'middle';
+  // Keep glyph ink and its glow inside the inner edges of the frame.
+  let bounds;
+  for (let size = 154; ; ) {
+    c.font = `900 ${size}px "Bahnschrift","Segoe UI","Microsoft YaHei UI",sans-serif`;
+    bounds = c.measureText(text);
+    const width = bounds.actualBoundingBoxLeft + bounds.actualBoundingBoxRight;
+    const height = bounds.actualBoundingBoxAscent + bounds.actualBoundingBoxDescent;
+    const span = Math.max(width, height);
+    if (span <= 170) break;
+    size = Math.floor(size * 170 / span);
+  }
+  const x = 128 + (bounds.actualBoundingBoxLeft - bounds.actualBoundingBoxRight) / 2;
+  const y = 128 + (bounds.actualBoundingBoxAscent - bounds.actualBoundingBoxDescent) / 2;
   c.shadowColor = accent;
   c.shadowBlur = 24;
   c.fillStyle = accent;
-  c.fillText(text, 128, 134);
+  c.fillText(text, x, y);
   c.shadowBlur = 8;
   c.fillStyle = '#ffffff';
-  c.fillText(text, 128, 134);
+  c.fillText(text, x, y);
 
   const tex = new T.CanvasTexture(canvas);
   tex.colorSpace = T.SRGBColorSpace;
@@ -213,6 +225,8 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
   const wingGeo = makeWingGeometry();
   const petalGeo = makePetalGeometry();
   const signPlateGeo = makeRoundedSignPlate(0.92, 0.92);
+  signPlateGeo.computeBoundingBox();
+  const signFaceDepth = signPlateGeo.boundingBox.max.z + 0.001;
 
   const flowers = [];
   const butterflies = [];
@@ -311,10 +325,16 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
       head.add(pWrap);
     }
 
+    // Close the gaps between petal bases and recess the pistil below the rim.
+    const cupProfile = [
+      [0, -0.012], [0.055, -0.012], [0.095, 0.012], [0.105, 0.044],
+      [0.085, 0.094], [0.065, 0.086], [0.052, 0.059], [0, 0.059],
+    ].map(([r, y]) => new T.Vector2(r, y));
+    const cup = new T.Mesh(new T.LatheGeometry(cupProfile, 20), petalMat);
     const centerMat = new T.MeshBasicMaterial({ color: '#ffe88a', toneMapped: false, fog: false });
-    const pistil = new T.Mesh(new T.SphereGeometry(0.085, 10, 8), centerMat);
-    pistil.position.y = 0.03;
-    pistil.layers.set(1);
+    const pistil = new T.Mesh(new T.SphereGeometry(0.058, 10, 8), centerMat);
+    pistil.scale.y = 0.48;
+    pistil.position.y = 0.061;
     const glow = new T.Sprite(new T.SpriteMaterial({
       map: glowMap,
       color: '#ffbad6',
@@ -326,7 +346,7 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
     }));
     glow.scale.set(1.35, 1.35, 1);
     glow.layers.set(1);
-    head.add(pistil, glow);
+    head.add(cup, pistil, glow);
     g.add(head);
 
     g.scale.setScalar(0.05);
@@ -377,14 +397,12 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
     const wingR = new T.Group();
     const meshR = new T.Mesh(wingGeo, wingMat);
     meshR.rotation.x = -Math.PI / 2;
-    meshR.layers.set(1);
     wingR.add(meshR);
 
     const wingL = new T.Group();
     const meshL = new T.Mesh(wingGeo, wingMat);
     meshL.rotation.x = -Math.PI / 2;
     meshL.scale.x = -1;
-    meshL.layers.set(1);
     wingL.add(meshL);
 
     const aura = new T.Sprite(new T.SpriteMaterial({
@@ -499,14 +517,26 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
     g.position.copy(anchor);
 
     const goldMat = new T.MeshStandardMaterial({
-      color: '#ffd257',
+      color: '#e7b85f',
       emissive: '#ffaa2b',
-      emissiveIntensity: 0.36,
-      metalness: 0.78,
-      roughness: 0.22,
+      emissiveIntensity: 0.12,
+      metalness: 0.28,
+      roughness: 0.55,
     });
-    const band = new T.Mesh(new T.CylinderGeometry(0.42, 0.38, 0.18, 18, 1, true), goldMat);
-    band.material.side = T.DoubleSide;
+    const bandProfile = [
+      [0.34, -0.09], [0.38, -0.09], [0.42, 0.09], [0.34, 0.09], [0.34, -0.09],
+    ].map(([r, y]) => new T.Vector2(r, y));
+    const bandMat = goldMat.clone();
+    bandMat.onBeforeCompile = (shader) => {
+      // The last quarter of LatheGeometry's profile UV runs down the hollow inner wall.
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float vBandProfile;')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvBandProfile = uv.y;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vBandProfile;')
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= 1.0 - 0.75 * smoothstep(0.75, 0.80, vBandProfile);');
+    };
+    const band = new T.Mesh(new T.LatheGeometry(bandProfile, 36), bandMat);
     g.add(band);
 
     const innerBand = new T.Mesh(new T.TorusGeometry(0.40, 0.04, 8, 24), goldMat);
@@ -514,19 +544,19 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
     innerBand.position.y = -0.08;
     g.add(innerBand);
 
-    const gemMat = new T.MeshBasicMaterial({ color: '#ff6ea8', toneMapped: false, fog: false });
-    const gemAltMat = new T.MeshBasicMaterial({ color: '#6ee7ff', toneMapped: false, fog: false });
+    const gemMats = ['#e98db2', '#8acdd0'].map(color => new T.MeshStandardMaterial({
+      color, emissive: color, emissiveIntensity: 0, roughness: 0.54,
+    }));
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * TAU;
       const spike = new T.Mesh(new T.ConeGeometry(0.11, 0.38, 5), goldMat);
-      spike.position.set(Math.cos(a) * 0.38, 0.24, Math.sin(a) * 0.38);
-      spike.rotation.z = -Math.cos(a) * 0.14;
-      spike.rotation.x = Math.sin(a) * 0.14;
+      spike.scale.z = 0.2;
+      spike.position.set(Math.cos(a) * 0.402, 0.24, Math.sin(a) * 0.402);
+      spike.rotation.set(0.14, Math.PI / 2 - a, 0, 'YXZ');
       g.add(spike);
 
-      const orb = new T.Mesh(new T.SphereGeometry(0.055, 8, 6), i % 2 === 0 ? gemMat : gemAltMat);
+      const orb = new T.Mesh(new T.SphereGeometry(0.055, 8, 6), gemMats[i % gemMats.length]);
       orb.position.set(Math.cos(a) * 0.41, 0.43, Math.sin(a) * 0.41);
-      orb.layers.set(1);
       g.add(orb);
     }
 
@@ -552,6 +582,8 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
       kind: 'crown',
       root: g,
       goldMat,
+      bandMat,
+      gemMats,
       glow,
       anchor: anchor.clone(),
       scale: s,
@@ -598,31 +630,18 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
       map: tex,
       transparent: true,
       opacity: 0.96,
-      toneMapped: false,
-      fog: false,
-      side: T.DoubleSide,
-    });
-    const faceFront = new T.Mesh(new T.PlaneGeometry(0.84, 0.84), faceMat);
-    faceFront.position.z = 0.052;
-    faceFront.layers.set(1);
-    const faceBack = new T.Mesh(new T.PlaneGeometry(0.84, 0.84), faceMat);
-    faceBack.position.z = -0.052;
-    faceBack.rotation.y = Math.PI;
-    faceBack.layers.set(1);
-    g.add(faceFront, faceBack);
-
-    const glow = new T.Sprite(new T.SpriteMaterial({
-      map: glowMap,
-      color: accent,
-      opacity: 0.34,
-      blending: T.AdditiveBlending,
       depthWrite: false,
       toneMapped: false,
       fog: false,
-    }));
-    glow.scale.set(1.5, 1.5, 1);
-    glow.layers.set(1);
-    g.add(glow);
+    });
+    const faceFront = new T.Mesh(new T.PlaneGeometry(0.84, 0.84), faceMat);
+    faceFront.position.z = signFaceDepth;
+    faceFront.layers.set(1);
+    const faceBack = new T.Mesh(new T.PlaneGeometry(0.84, 0.84), faceMat);
+    faceBack.position.z = -signFaceDepth;
+    faceBack.rotation.y = Math.PI;
+    faceBack.layers.set(1);
+    g.add(faceFront, faceBack);
 
     g.scale.setScalar(s);
     g.lookAt(camera.position.x, anchor.y, camera.position.z);
@@ -635,7 +654,6 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
       root: g,
       plateMat,
       faceMat,
-      glow,
       anchor: anchor.clone(),
       baseQuat: g.quaternion.clone(),
       scale: s,
@@ -651,9 +669,15 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
     switch (shapeType) {
       case 'sphere': return new T.IcosahedronGeometry(0.42, 2);
       case 'cube': return new T.BoxGeometry(0.68, 0.68, 0.68);
-      case 'pyramid': return new T.ConeGeometry(0.46, 0.72, 4);
+      case 'pyramid': {
+        const cone = new T.ConeGeometry(0.46, 0.72, 4);
+        const geo = cone.toNonIndexed();
+        cone.dispose();
+        geo.computeVertexNormals();
+        return geo;
+      }
       case 'diamond': return new T.OctahedronGeometry(0.46, 0);
-      case 'hexagon': return new T.CylinderGeometry(0.44, 0.44, 0.24, 6);
+      case 'hexagon': return new T.CylinderGeometry(0.44, 0.44, 0.24, 6).rotateX(Math.PI / 2);
       case 'house': return new T.CylinderGeometry(0.44, 0.48, 0.64, 5);
       case 'tree': return new T.ConeGeometry(0.44, 0.86, 7);
       case 'hourglass': return new T.OctahedronGeometry(0.42, 0);
@@ -691,11 +715,15 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
       opacity: 0.82,
     });
     const body = new T.Mesh(geo, mat);
-    const wire = new T.LineSegments(
-      new T.EdgesGeometry(geo),
-      new T.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.68, toneMapped: false, fog: false })
-    );
-    wire.layers.set(1);
+    g.add(body);
+    if (shapeType !== 'sphere') {
+      const wire = new T.LineSegments(
+        new T.EdgesGeometry(geo),
+        new T.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.68, toneMapped: false, fog: false })
+      );
+      wire.layers.set(1);
+      g.add(wire);
+    }
     const glow = new T.Sprite(new T.SpriteMaterial({
       map: glowMap,
       color: col,
@@ -708,7 +736,7 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
     glow.scale.set(1.5, 1.5, 1);
     glow.layers.set(1);
 
-    g.add(body, wire, glow);
+    g.add(glow);
     const s = T.MathUtils.clamp(scale, 0.7, 1.85);
     g.scale.setScalar(s);
     spawnBurst(anchor, col);
@@ -820,13 +848,16 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
     for (const c of crowns) {
       c.root.position.set(c.anchor.x, c.anchor.y + Math.sin(time * 1.4 + c.phase) * 0.11, c.anchor.z);
       c.root.rotation.y = time * 0.72 + c.phase;
-      c.goldMat.emissiveIntensity = 0.3 + night * 0.4;
+      c.goldMat.emissiveIntensity = 0.12 + night * 0.16;
+      c.bandMat.emissiveIntensity = c.goldMat.emissiveIntensity;
+      for (const gemMat of c.gemMats) gemMat.emissiveIntensity = night * 0.44;
+      // Keep the billboard behind the entire crown at every viewing angle.
+      camera.getWorldDirection(c.glow.position).applyAxisAngle(UP_AXIS, -c.root.rotation.y).multiplyScalar(0.68);
       c.glow.material.opacity = 0.34 + night * 0.35 + 0.08 * Math.sin(time * 2.5 + c.phase);
     }
 
     for (const s of signs) {
       s.root.position.set(s.anchor.x, s.anchor.y + Math.sin(time * 1.85 + s.phase) * 0.09, s.anchor.z);
-      s.glow.material.opacity = 0.25 + night * 0.38 + 0.07 * Math.sin(time * 2.4 + s.phase);
       s.plateMat.emissiveIntensity = 0.35 + night * 0.45;
     }
 
