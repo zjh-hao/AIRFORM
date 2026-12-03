@@ -62,6 +62,51 @@ function fistWorld({ ratio = 0.65, curled = true } = {}) {
   return frame;
 }
 
+test('two-hand pen follows the right tip, lifts for repositioning, and keeps right-fist grab independent', () => {
+  const machine = new HandInteraction(tip => ({ ...tip }), { twoHandPen: true, canGrab: () => true });
+  const open = fistWorld({ curled: false });
+  const fist = fistWorld();
+  const right = ['Right', open], leftOpen = ['Left', open], leftFist = ['Left', fist];
+  const send = (timestamp, ...hands) => machine.update({
+    source: '摄像头', timestamp,
+    handedness: hands.map(([side]) => [{ categoryName: side }]),
+    landmarks: hands.map(([, hand]) => hand.landmarks[0]),
+    worldLandmarks: hands.map(([, hand]) => hand.worldLandmarks[0]),
+  }, 640, 480);
+  send(0, right);
+  assert.equal(send(100, right).state, 'Idle');
+  assert.equal(send(140, leftFist, right).state, 'Pinching');
+  assert.equal(send(180, right, leftOpen).state, 'Idle');
+  open.landmarks[0][8] = { x: 0.8, y: 0.4, z: 0 };
+  const second = send(220, leftFist, right);
+  assert.equal(second.handIndex, 1);
+  assert.deepEqual(second.point, open.landmarks[0][8]);
+  assert.equal(second.state, 'Pinching');
+  assert.equal(send(260, right).state, 'Idle');
+  assert.equal(send(300, leftFist).state, 'TrackingLost');
+  send(340, ['Right', fist]);
+  send(430, ['Right', fist]);
+  assert.equal(send(510, ['Right', fist]).state, 'Grabbing');
+  send(550, right);
+  assert.equal(send(640, right).state, 'Idle');
+});
+
+test('a recognizable first stroke stays as ink while waiting for the rest of the sketch', () => {
+  const pending = [];
+  const events = [];
+  const engine = new StrokeEngine(null, null, null, stroke => pending.push(stroke),
+    () => events.push('begin'), () => events.push('end'));
+  for (const points of [sampleCircle({}), sampleCircle({ center: [2, 0, 0] })]) {
+    engine.beginStroke(points[0], { shape3d: true });
+    for (const point of points.slice(1)) engine.appendPoint(point);
+    engine.endStroke();
+  }
+  assert.equal(engine.shapes.length, 0);
+  assert.equal(pending.length, 2);
+  assert.deepEqual(events, ['begin', 'end', 'begin', 'end']);
+  engine.dispose();
+});
+
 test('recognizeShape3D converts circles, squares/rectangles, and triangles while rejecting open/3D paths', () => {
   // Circle (with hand jitter, overshoot, and 3D plane tilt) -> sphere
   const sphere = recognizeShape3D(sampleCircle({ radius: 0.9, jitter: 0.03, overshoot: 5, tilt: 0.4, center: [0.3, -0.2, 0.5] }));

@@ -33,7 +33,11 @@ export function createPlacement(scene,camera,canvas,nav,effects,feedback){
     const title=document.createElement('span');title.textContent=tool.label;
     const key=document.createElement('small');key.textContent=keyLabel;key.setAttribute('aria-hidden','true');
     button.append(icon,title,key);tray.append(button);buttons.set(tool.kind,button);
-    button.addEventListener('click',()=>{effects.audio.arm();effects.chimes?.arm?.();select(tool.kind);});
+    button.addEventListener('click',()=>{
+      effects.audio.arm();effects.chimes?.arm?.();select(tool.kind);
+      document.querySelector('#gesture-guide').open=false;
+      canvas.focus();
+    });
     const map=texture(128,128,(c,w,h)=>{
       c.font='76px "Segoe UI Symbol","Microsoft YaHei UI",sans-serif';
       c.textAlign='center';c.textBaseline='middle';

@@ -25,6 +25,9 @@ try{
  }
  await p.evaluate(()=>{__ctx.playerObj.setPose(5,-4,27,25)});
  async function button(kind,scroll=0){
+  await p.locator('#gesture-guide > summary').click();
+  await p.getByRole('button',{name:'绘画与生成物',exact:true}).click();
+  if(!await p.locator('#manual-tools').evaluate(el=>el.open))await p.locator('#manual-tools > summary').click();
   await p.locator('#tools [data-kind="'+kind+'"]').click();
   if(scroll){await p.mouse.move(960,450);for(let i=0;i<Math.abs(scroll);i++)await p.mouse.wheel(0,Math.sign(scroll)*120);}
   const pre=await p.evaluate(()=>airformCheck.placement());await p.keyboard.press('Enter');await p.waitForTimeout(120);

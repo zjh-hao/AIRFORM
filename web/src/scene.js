@@ -15,7 +15,8 @@ import {cometFlights} from './comet.js';
 import {brushes} from './effect-library.js';
 import { installCanvasTools } from './workstation.js';
 import { DISPLAY_NAMES } from './glyph-3d.js';
-import { descriptorFromModelResult } from './shape-3d.js';
+import { SKETCH_SETTLE_MS } from '../../scene/src/two-hand-pen.js';
+import { descriptorFromModelResult, recognizeShape3D } from './shape-3d.js';
 import { projectStrokeForModel, recognizeSketchRemote } from './sketch-client.js';
 
 export function createScene(host, status, metrics, strokeStatus = null, getStrength) {
@@ -89,8 +90,6 @@ export function createScene(host, status, metrics, strokeStatus = null, getStren
   let tools = null, shapeToastTimer = null, settleTimer = null, settleEpoch = 0, clearEpoch = 0;
   let lastInkStats = null, lastLiveStats = null;
   let recentUnmatched = [];
-  const SKETCH_SETTLE_MS = 950;
-  const MULTI_STROKE_WINDOW_MS = 4500;
   const cancelPendingSketch = (hard = false) => {
     clearTimeout(settleTimer);
     settleTimer = null;
@@ -133,29 +132,17 @@ export function createScene(host, status, metrics, strokeStatus = null, getStren
     }
     return { minX, maxX, minY, maxY };
   };
-  const unionBounds2d = (a, b) => ({
-    minX: Math.min(a.minX, b.minX), maxX: Math.max(a.maxX, b.maxX),
-    minY: Math.min(a.minY, b.minY), maxY: Math.max(a.maxY, b.maxY),
-  });
-  const boxesNear = (a, b) => {
-    const pad = Math.min(0.28, Math.max(0.14, Math.max(a.maxX - a.minX, a.maxY - a.minY, b.maxX - b.minX, b.maxY - b.minY) * 0.35));
-    return a.minX <= b.maxX + pad && a.maxX >= b.minX - pad && a.minY <= b.maxY + pad && a.maxY >= b.minY - pad;
-  };
-  const runSketchRecognition = async (expectedSettle, expectedClear, style) => {
+  const runSketchRecognition = async (expectedSettle, expectedClear) => {
     if (disposed || engine.active || expectedSettle !== settleEpoch || expectedClear !== clearEpoch) return;
-    const now = performance.now();
-    recentUnmatched = recentUnmatched.filter(item => now - item.time <= MULTI_STROKE_WINDOW_MS && engine.hasStroke(item.id));
-    if (!recentUnmatched.length) return;
-
-    const latest = recentUnmatched[recentUnmatched.length - 1];
-    const cluster = [latest];
-    let clusterBounds = latest.bounds;
-    for (let i = recentUnmatched.length - 2; i >= 0 && cluster.length < 12; i--) {
-      const prev = recentUnmatched[i];
-      if (latest.time - prev.time <= MULTI_STROKE_WINDOW_MS && boxesNear(clusterBounds, prev.bounds)) {
-        cluster.unshift(prev);
-        clusterBounds = unionBounds2d(clusterBounds, prev.bounds);
-      }
+    const cluster = recentUnmatched.filter(item => engine.hasStroke(item.id));
+    recentUnmatched = [];
+    if (!cluster.length) return;
+    const latest = cluster.at(-1);
+    const style = latest.style;
+    if (cluster.length === 1) {
+      const local = recognizeShape3D(latest.points3d) ||
+        (latest.regularized && recognizeShape3D(latest.regularized));
+      if (local && engine.replaceStrokesWithShape([latest.id], local, style)) return;
     }
 
     const isClosed = items => {
@@ -184,30 +171,27 @@ export function createScene(host, status, metrics, strokeStatus = null, getStren
     if (!targetIds.every(gid => engine.hasStroke(gid))) return;
     const descriptor = descriptorFromModelResult(remote, targetItems.map(item => item.points3d));
     if (!descriptor) return;
-    if (engine.replaceStrokesWithShape(targetIds, descriptor, style)) {
-      const used = new Set(targetIds);
-      recentUnmatched = recentUnmatched.filter(item => !used.has(item.id));
-    }
+    engine.replaceStrokesWithShape(targetIds, descriptor, style);
   };
-  const handleUnmatchedShape = ({ id, samples, style }) => {
+  const handleUnmatchedShape = ({ id, samples, regularized, style }) => {
     if (disposed || !style?.shape3d) return;
     const points2d = projectStrokeForModel(samples, camera);
     if (points2d.length < 2) return;
-    const now = performance.now();
-    recentUnmatched = recentUnmatched.filter(item => now - item.time <= MULTI_STROKE_WINDOW_MS && engine.hasStroke(item.id));
-    recentUnmatched.push({ id, points3d: samples, points2d, bounds: computeBounds2d(points2d), time: now });
+    recentUnmatched.push({ id, points3d: samples, points2d, regularized, style });
     if (recentUnmatched.length > 12) recentUnmatched.shift();
-
+  };
+  const scheduleRecognition = () => {
+    if (disposed || !recentUnmatched.length) return;
     cancelPendingSketch(false);
     const expectedSettle = settleEpoch, expectedClear = clearEpoch;
     const badge = document.getElementById('clear-status');
     if (badge) {
       clearTimeout(shapeToastTimer);
-      badge.textContent = '等待补画或识别中…（停顿约 1 秒自动识别）';
+      badge.textContent = '等待补画或识别中…（收笔 3 秒后自动识别）';
     }
-    settleTimer = setTimeout(() => { void runSketchRecognition(expectedSettle, expectedClear, style); }, SKETCH_SETTLE_MS);
+    settleTimer = setTimeout(() => { void runSketchRecognition(expectedSettle, expectedClear); }, SKETCH_SETTLE_MS);
   };
-  const engine=new StrokeEngine(flights.launch,flights.trace,announceShape,handleUnmatchedShape,() => cancelPendingSketch(false));
+  const engine=new StrokeEngine(flights.launch,flights.trace,announceShape,handleUnmatchedShape,() => cancelPendingSketch(false),scheduleRecognition);
   tools=installCanvasTools({engine,renderer,camera,controls,render,redraw:()=>{needsRender=true;}});
   let grabbed = null, hovered = null;
   const grabOffset = new THREE.Vector3();

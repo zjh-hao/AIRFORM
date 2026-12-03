@@ -5,6 +5,9 @@ import {createStrokeInput,astraToTown} from './stroke-input.js';
 import {stationWeather} from './station-weather.js';
 import {createAstraBridge} from './astra-bridge.js';
 import {createDepthHud} from './depth-hud.js';
+import {HeadLook} from './head-look.js';
+import {PalmWalk} from './palm-walk.js';
+import {installGestureGuide} from './gesture-guide.js';
 
 export const florist={x:-4.67,z:19.15,yaw:-3.4,pitch:5};
 export function wireStation(ctx,player,canvas,pipeline,params){
@@ -25,9 +28,38 @@ export function wireStation(ctx,player,canvas,pipeline,params){
     isDrawMode:()=>Boolean(bridge?.isDrawMode?.()),
   };
   const placement=createPlacement(scene,camera,canvas,nav,effects,feedback);
+  installGestureGuide(kind=>{
+    placement.select(null);
+    effects.audio.arm();
+    effects.chimes?.arm?.();
+    const direction=camera.getWorldDirection(new T.Vector3());
+    const position=camera.position.clone().addScaledVector(direction,8);
+    effects.apply({kind,position,direction,fromSketch:true,...(kind==='letter'?{text:'A'}:{})});
+  });
   const adapters=new Set();
 
   const astraBtn=document.querySelector('#astra-toggle');
+  const headToggle=document.querySelector('#head-toggle');
+  const headCenter=document.querySelector('#head-center');
+  const headLook=new HeadLook();
+  const palmWalk=new PalmWalk();
+  const walkStatus=document.querySelector('#palm-walk');
+  let headEnabled=true;
+  let walkEnabled=true;
+  walkStatus.onclick=()=>{
+    walkEnabled=!walkEnabled;
+    palmWalk.reset();
+    walkStatus.setAttribute('aria-pressed',String(walkEnabled));
+  };
+  const headLabels={loading:'头控加载中', calibrating:'请正视屏幕', tracked:'头控开', lost:'头控等待人脸', unavailable:'头控不可用'};
+  function showHeadStatus() {
+    const label=(headEnabled ? (bridge?.isAstraRunning() && headLabels[headLook.status]) || '头控开' : '头控关')+' · K';
+    if(headToggle.textContent!==label) headToggle.textContent=label;
+    headToggle.setAttribute('aria-pressed',String(headEnabled));
+    headCenter.disabled=!bridge?.isAstraRunning() || !headEnabled;
+  }
+  headToggle.onclick=()=>{headEnabled=!headEnabled;headLook.reset();showHeadStatus();};
+  headCenter.onclick=()=>{headLook.reset();showHeadStatus();};
   const gestureBtn=document.querySelector('#gesture-style');
   const drawBtn=document.querySelector('#draw-toggle');
   const hudBtn=document.querySelector('#hud-toggle');
@@ -45,14 +77,21 @@ export function wireStation(ctx,player,canvas,pipeline,params){
     scene,camera,canvas,
     inkCanvas:document.querySelector('#magic-ink'),
     effects,feedback,
+    onWalkPalm:(hand,now,world)=>{
+      if(walkEnabled && !document.hidden && palmWalk.observe(hand,now,world)) player.jump();
+    },
+    onHeadPose:(pose,now)=>{
+      if(headEnabled){headLook.observe(pose,now);showHeadStatus();}
+    },
     onTelemetry:data=>depthHud.update(data),
     onStateChange:({astraRunning,astraStarting,drawMode,gestureStyle})=>{
+      if(!astraRunning || drawMode) palmWalk.reset();
+      if(!astraRunning){headLook.reset();headLook.status='loading';}
+      showHeadStatus();
       astraBtn?.setAttribute('aria-pressed',String(astraRunning));
       if(astraBtn)astraBtn.textContent=astraStarting?'连接中…':astraRunning?'停止 Astra':'Astra 隔空';
       if(gestureBtn){
-        const isIdx=gestureStyle==='index';
-        gestureBtn.setAttribute('aria-pressed',String(isIdx));
-        gestureBtn.textContent=isIdx?'单指绘':'捏合绘';
+        gestureBtn.textContent=({'two-hand':'双手绘',index:'单指绘',pinch:'捏合绘',off:'绘画关'}[gestureStyle])+' · L';
       }
       drawBtn?.setAttribute('aria-pressed',String(drawMode));
       if(modeOut)modeOut.textContent=astraRunning?'Astra RGB-D':drawMode?'手绘识别':'按钮模拟';
@@ -80,7 +119,7 @@ export function wireStation(ctx,player,canvas,pipeline,params){
   }
   function toggleGestureStyle(){
     const cur=bridge.getTelemetry().gestureStyle;
-    bridge.setGestureStyle(cur==='index'?'pinch':'index');
+    bridge.setGestureStyle(({'two-hand':'pinch',pinch:'index',index:'off',off:'two-hand'})[cur]);
   }
   function toggleHud(){depthHud.toggle();}
 
@@ -94,9 +133,12 @@ export function wireStation(ctx,player,canvas,pipeline,params){
   hud.classList.toggle('hidden',params.has('clean')||params.has('shot'));
   const locked=()=>{hud.classList.toggle('locked',nav.isLocked());placement.showStatus();};
   document.addEventListener('pointerlockchange',locked);
+  document.addEventListener('visibilitychange',()=>palmWalk.reset());
   let audioStarted=false;canvas.addEventListener('click',()=>{if(!audioStarted){ctx.audio.start();audioStarted=true;}});
   addEventListener('keydown',e=>{
-    if(e.repeat||e.ctrlKey||e.altKey||e.metaKey)return;
+    if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.isComposing||e.target?.isContentEditable||e.target?.closest?.('input,textarea,select'))return;
+    const shortcut={KeyJ:walkStatus,KeyK:headToggle,KeyL:gestureBtn}[e.code];
+    if(shortcut){e.preventDefault();shortcut.click();return;}
     if(e.code==='KeyR')home();if(e.code==='KeyH')hide();if(e.code==='Delete')reset();
     if(e.code==='Escape'){placement.select(null);if(bridge.isDrawMode())bridge.setDrawMode(false);}
     if(e.code==='KeyG'){e.preventDefault();toggleDraw();}
@@ -139,6 +181,15 @@ export function wireStation(ctx,player,canvas,pipeline,params){
     setHudView:view=>depthHud.setViewMode(view),
   };
   return {
+    updateAstraInput(dt){
+      const now=performance.now();
+      if(headEnabled && bridge.isAstraRunning()) headLook.step(player,dt,now);
+      const direction=walkEnabled && bridge.isAstraRunning() && !bridge.isDrawMode() && !document.hidden ? palmWalk.current(now) : '';
+      const sprint=Boolean(direction && palmWalk.sprint);
+      const label=(direction ? (sprint?'疾跑 ':'行走 ')+direction : walkEnabled ? '移动开' : '移动关')+' · J';
+      if(walkStatus.textContent!==label) walkStatus.textContent=label;
+      return {direction,sprint};
+    },
     step(dt,t){lights.step(dt);placement.update();effects.step(dt,t);bridge.stepOverlay(dt);},
     resize:h=>effects.resize(h),
     resizeOverlay:(w,h)=>bridge.resizeOverlay(w,h),

@@ -858,6 +858,12 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
     return best;
   }
 
+  function forEachMovable(visit) {
+    for (const collection of [hearts,crowns,signs,flowers,glyphs]) {
+      for (const item of collection) visit(item);
+    }
+  }
+
   function moveMovable(item, newPos) {
     if (!item || !newPos) return false;
     const gy = groundAt(newPos.x, newPos.z);
@@ -908,6 +914,7 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
     addSign,
     addGlyph,
     nearestMovable,
+    forEachMovable,
     moveMovable,
     step,
     reset,

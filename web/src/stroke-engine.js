@@ -126,12 +126,13 @@ function taperEnd(stroke) {
 }
 
 export class StrokeEngine {
-  constructor(onFlight, onTrail, onShape, onUnmatchedShape, onStrokeBegin) {
+  constructor(onFlight, onTrail, onShape, onUnmatchedShape, onStrokeBegin, onStrokeEnd) {
     this.onFlight = onFlight;
     this.onTrail = onTrail;
     this.onShape = onShape;
     this.onUnmatchedShape = onUnmatchedShape;
     this.onStrokeBegin = onStrokeBegin;
+    this.onStrokeEnd = onStrokeEnd;
   }
   group = new Group();
   #strokes = [];
@@ -327,9 +328,10 @@ export class StrokeEngine {
       const reg = stroke.style.smartDraw && Array.isArray(stroke.shapeSamples) && stroke.shapeSamples.length >= 4
         ? regularizeStroke(stroke.shapeSamples) : null;
       const closedReg = reg && (reg.kind === 'circle' || reg.kind === 'rectangle' || reg.kind === 'triangle');
-      const rawRecognized = stroke.style.shape3d && Array.isArray(stroke.shapeSamples) && stroke.shapeSamples.length >= 8
+      const recognizeImmediately = stroke.style.shape3d && !this.onStrokeEnd;
+      const rawRecognized = recognizeImmediately && Array.isArray(stroke.shapeSamples) && stroke.shapeSamples.length >= 8
         ? recognizeShape3D(stroke.shapeSamples) : null;
-      const regRecognized = !rawRecognized && closedReg && stroke.style.shape3d
+      const regRecognized = !rawRecognized && closedReg && recognizeImmediately
         ? recognizeShape3D(reg.points) : null;
       const recognized = rawRecognized || regRecognized;
       if (recognized) {
@@ -370,11 +372,12 @@ export class StrokeEngine {
         // Always feed raw stroke samples to the ONNX classifier so smartDraw curves/polylines
         // preserve sharp letter and crescent features.
         if (stroke.style.shape3d && Array.isArray(stroke.shapeSamples) && stroke.shapeSamples.length >= 4) {
-          this.onUnmatchedShape?.({ id, samples: stroke.shapeSamples, style: { ...stroke.style } });
+          this.onUnmatchedShape?.({ id, samples: stroke.shapeSamples, regularized: closedReg ? reg.points : null, style: { ...stroke.style } });
         }
       }
     }
     this.#active = null;
+    this.onStrokeEnd?.();
     return true;
   }
 

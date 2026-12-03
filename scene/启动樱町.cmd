@@ -1,6 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+if exist "..\.venv\Scripts\python.exe" if exist "..\web\dist\index.html" goto astra
 where node.exe >nul 2>&1
 if not errorlevel 1 goto node
 where py.exe >nul 2>&1
@@ -23,6 +24,10 @@ if not exist "dist\.airform-build" (
   if errorlevel 1 goto failed
 )
 node scripts\serve.mjs --open
+goto done
+:astra
+cd ..
+".venv\Scripts\python.exe" -m backend.astra.server --open-scene
 :done
 if errorlevel 1 goto failed
 exit /b 0

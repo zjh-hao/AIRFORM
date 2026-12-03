@@ -44,6 +44,35 @@ function drawSkeletonOverlay(ctx, hands, offsetX, drawW, drawH) {
   ctx.restore();
 }
 
+export function drawHeadOverlay(ctx, pose, offsetX, width, height) {
+  if (pose?.status !== 'tracked' || !pose.bounds?.every(Number.isFinite)) return;
+  const [left, top, right, bottom] = pose.bounds;
+  if (!(right > left && bottom > top)) return;
+  const x = offsetX + (1 - (left + right) / 2) * width;
+  const y = (top + bottom) / 2 * height;
+  const rx = (right - left) * width / 2, ry = (bottom - top) * height / 2;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(offsetX, 0, width, height);
+  ctx.clip();
+  ctx.strokeStyle = ctx.fillStyle = '#ffbd63';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, 2 * Math.PI);
+  ctx.stroke();
+  const rad = Math.PI / 180;
+  const tipX = x - rx * Math.sin(pose.yaw * rad);
+  const tipY = y - ry * Math.sin(pose.pitch * rad);
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(tipX, tipY);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(tipX, tipY, 2.5, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.restore();
+}
+
 export function createDepthHud({
   hudRoot,
   onDepthModeChange,
@@ -120,6 +149,10 @@ export function createDepthHud({
   const dotEl = panel.querySelector('.dh-dot');
 
   function setViewMode(next) {
+    if (next !== viewMode) {
+      previewBitmap?.close();
+      previewBitmap = null;
+    }
     viewMode = next;
     canvas.width = next === 'split' ? 480 : 320;
     canvas.height = next === 'split' ? 180 : 240;
@@ -158,6 +191,7 @@ export function createDepthHud({
     if (!token) return;
 
     previewInFlight = true;
+    const requestedView = viewMode;
     lastPreviewAt = now;
     try {
       const resp = await fetch(
@@ -167,7 +201,7 @@ export function createDepthHud({
       if (!resp.ok || resp.status === 204) return;
       const blob = await resp.blob();
       const bmp = await createImageBitmap(blob);
-      if (panel.hidden || !isAstraRunning?.()) {
+      if (panel.hidden || !isAstraRunning?.() || requestedView !== viewMode || token !== getSessionToken?.()) {
         bmp.close();
         return;
       }
@@ -191,11 +225,10 @@ export function createDepthHud({
     }
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(previewBitmap, 0, 0, W, H);
-    if (viewMode === 'split') {
-      drawSkeletonOverlay(ctx, landmarks, 0, W / 2, H);
-      drawSkeletonOverlay(ctx, landmarks, W / 2, W / 2, H);
-    } else {
-      drawSkeletonOverlay(ctx, landmarks, 0, W, H);
+    const paneWidth = viewMode === 'split' ? W / 2 : W;
+    for (let x = 0; x < W; x += paneWidth) {
+      drawSkeletonOverlay(ctx, landmarks, x, paneWidth, H);
+      drawHeadOverlay(ctx, lastSnapshot?.headPose, x, paneWidth, H);
     }
   }
 
@@ -208,7 +241,7 @@ export function createDepthHud({
       btn.setAttribute('aria-pressed', String(btn.dataset.depthMode === data.depthMode));
     }
 
-    const styleSuffix = data.gestureStyle === 'index' ? '单指绘' : '捏合绘';
+    const styleSuffix = { 'two-hand':'双手绘', index:'单指绘', pinch:'捏合绘', off:'绘画关' }[data.gestureStyle];
     const badgeMap = {
       Idle: `就绪 · ${styleSuffix}`,
       Pinching: `绘画中 · ${styleSuffix}`,

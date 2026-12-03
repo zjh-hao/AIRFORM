@@ -413,6 +413,30 @@ export function createEffects(scene,lights,feedback,camera,quality) {
     return null;
   }
 
+  const pickRay = new T.Raycaster();
+  pickRay.layers.enableAll();
+  const intersections = [];
+  function pickMovable(origin, direction) {
+    pickRay.set(origin,direction);
+    let closest = Infinity, hit = null;
+    function inspect(item, kind, position, label) {
+      item.root.updateWorldMatrix(true,true);
+      item.root.traverseVisible(node => {
+        if (!node.isMesh) return;
+        intersections.length = 0;
+        pickRay.intersectObject(node,false,intersections);
+        if (intersections.length && intersections[0].distance < closest) {
+          closest = intersections[0].distance;
+          hit = {kind,target:item,position,label,contact:intersections[0].point};
+        }
+      });
+    }
+    for (const u of umbrellas) inspect(u,'umbrella',u.root.position,'雨伞');
+    for (const c of clouds) inspect(c,'cloud',c.anchor,'云朵');
+    magic.forEachMovable(item=>inspect(item,item.kind,item.anchor,toolByKind.get(item.kind)?.label??item.label??'魔法物体'));
+    return hit;
+  }
+
   function moveMovable(entry,p,yaw){
     if(!entry||!isVec(p))return false;
     if(entry.kind==='umbrella')return moveUmbrella(entry.target,p,yaw,true);
@@ -500,7 +524,7 @@ export function createEffects(scene,lights,feedback,camera,quality) {
       audio:audio.stats(),...counts,...magicCounts
     };
   }
-  return {apply,step,reset,inspect,audio,chimes,nearestUmbrella,moveUmbrella,nearestMovable,moveMovable,directionFor,findUmbrella:id=>umbrellas.find(u=>u.id===id),resize:(height)=>snow.resize(height)};
+  return {apply,step,reset,inspect,audio,chimes,nearestUmbrella,moveUmbrella,nearestMovable,pickMovable,moveMovable,directionFor,findUmbrella:id=>umbrellas.find(u=>u.id===id),resize:(height)=>snow.resize(height)};
 }
 
 

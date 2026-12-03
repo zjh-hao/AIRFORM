@@ -66,3 +66,47 @@ button[aria-pressed=true]{background:#f0b8bd;color:#2b2630;border-color:#fbd5d6}
 @media(max-width:880px){#tools{grid-template-columns:repeat(6,1fr)}#depth-hud{width:258px}}
 @media(max-width:620px){.identity{left:10px;top:10px}.utilities{right:10px;top:88px;max-width:calc(100vw - 20px)}.controls{bottom:10px}.tool-head{font-size:12px}#tools{grid-template-columns:repeat(6,1fr)}#tools button{font-size:12px}#tools small{display:none}#depth-hud{display:none}}
 
+
+/* The reference opens upwards, leaving a single handle over the scene at rest. */
+.controls{pointer-events:auto;min-width:0;width:max-content;padding:0;border-color:#ebcdc74d;overflow:hidden}
+.controls .tool-head{display:none}
+#hud.aiming .tool-head{display:flex;padding:7px 14px;border-top:1px solid #fff0dc33;white-space:normal}
+#gesture-guide>summary{padding:10px 22px;text-align:center;font-size:14px;letter-spacing:.08em;font-weight:650;cursor:pointer}
+#gesture-guide[open]{width:min(710px,92vw)}
+#gesture-guide[open]>summary{text-align:left;color:#ffc3cd;border-bottom:1px solid #fff0dc33}
+#gesture-guide summary:focus-visible{outline:2px solid #ffd9d4;outline-offset:-3px}
+.guide-content{overflow-y:auto;overscroll-behavior:contain;max-height:min(57vh,520px);padding:0 16px 16px;background:#202a32}
+.guide-switch{display:flex;gap:7px;padding:12px 0;position:sticky;top:0;background:#202a32;z-index:1}
+.guide-switch button{font-size:13px}
+.guide-content dl{margin:0;display:grid;grid-template-columns:minmax(110px,auto) 1fr;line-height:1.6;font-size:14px}
+.guide-content dt,.guide-content dd{padding:9px 0;border-top:1px solid #fff0dc23}
+.guide-content dt{font-weight:650}
+.guide-content dd{margin:0;padding-left:14px;color:#e0dfdc}
+.guide-content kbd{font:600 11px monospace;padding:2px 4px;border:1px solid #fff0dc55;border-radius:4px}
+#guide-sketches>p{margin:0 0 12px;font-size:13px;color:#ded8d3}
+#sketch-cards h3{font-size:14px;color:#ffc3cd;margin:14px 0 6px}
+#sketch-cards ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:7px;list-style:none;margin:0;padding:0}
+#sketch-cards li{display:flex;align-items:center;gap:10px;padding:7px;background:#ffffff08;border-radius:7px}
+#sketch-cards canvas{width:70px;height:70px;flex:none;border-radius:5px;background:#18212a}
+#sketch-cards strong{font-size:14px}
+#sketch-cards p{margin:3px 0;font-size:12px;line-height:1.45;color:#d8d6d3}
+#sketch-cards p:last-of-type{color:#f3c9cf}
+#sketch-cards button{font-size:12px;padding:4px 7px;margin-top:3px}
+#manual-tools{margin-top:14px;border-top:1px solid #fff0dc33}
+#manual-tools summary{cursor:pointer;padding:12px 0}
+#lesson-choices{display:flex;flex-wrap:wrap;gap:5px;padding:0 0 10px}
+#lesson-choices button{font-size:12px;padding:5px 9px}
+#lesson-choices button[aria-pressed=true]{background:#394953;color:#a5f3f9;border-color:#78cdd4}
+.lesson-player{padding:12px;border:1px solid #ffffff25;border-radius:9px;background:#25313a}
+.lesson-heading{display:flex;align-items:center;gap:8px}
+.lesson-heading h3{margin:0;font-size:16px;color:#ffccd3}
+#lesson-instruction{margin:5px 0 10px;font-size:13px;color:#e7e2db;line-height:1.55}
+.lesson-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.lesson-pair figure{min-width:0;margin:0;border-radius:7px;overflow:hidden;background:#19242d}
+.lesson-pair figcaption{padding:6px 9px;color:#c7d7dc;font-size:12px;border-bottom:1px solid #ffffff16}
+.lesson-pair canvas{width:100%;height:auto;display:block}
+#lesson-phase{margin:9px 0;color:#a2e8ec;font-size:13px;min-height:1.5em}
+.lesson-transport{display:flex;gap:12px;align-items:center}
+.lesson-transport button{padding:5px 12px;font-size:12px}
+.lesson-transport input{margin:0;flex:1;min-width:0;accent-color:#edb6c2}
+@media(max-width:620px){.guide-content dl{display:block}.guide-content dt{padding:8px 0 0}.guide-content dd{border:0;padding:2px 0 8px}.guide-content{max-height:52vh}}

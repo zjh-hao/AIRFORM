@@ -29,7 +29,7 @@ export class Player {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
       this.keys.add(e.code);
       // The exhibition route uses walking collision throughout.
-      if (e.code === 'Space' && this.enabled && (this.onGround || this.fly)) { if (!this.fly) this.vy = 4.2; e.preventDefault(); }
+      if (e.code === 'Space' && this.enabled && (this.onGround || this.fly)) { this.jump(); e.preventDefault(); }
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
@@ -72,7 +72,11 @@ export class Player {
     this.applyCamera(0);
   }
 
-  update(dt) {
+  jump() {
+    if (this.enabled && this.onGround && !this.fly) this.vy = 4.2;
+  }
+
+  update(dt, palmDirection = '', palmSprint = false) {
     dt = Math.min(dt, 0.05);
     const sens = 0.0022;
     this.yaw -= this.look.dx * sens; this.pitch -= this.look.dy * sens; this.look.dx = this.look.dy = 0;
@@ -80,15 +84,15 @@ export class Player {
     const k = this.keys;
     let f = 0, s = 0, u = 0;
     if (this.enabled) {
-      if (k.has('KeyW') || k.has('ArrowUp')) f += 1;
-      if (k.has('KeyS') || k.has('ArrowDown')) f -= 1;
-      if (k.has('KeyA') || k.has('ArrowLeft')) s -= 1;
-      if (k.has('KeyD') || k.has('ArrowRight')) s += 1;
+      if (k.has('KeyW') || k.has('ArrowUp') || palmDirection === 'W') f += 1;
+      if (k.has('KeyS') || k.has('ArrowDown') || palmDirection === 'S') f -= 1;
+      if (k.has('KeyA') || k.has('ArrowLeft') || palmDirection === 'A') s -= 1;
+      if (k.has('KeyD') || k.has('ArrowRight') || palmDirection === 'D') s += 1;
       if (k.has('KeyE') || k.has('Space')) u += 1;
       if (k.has('KeyQ') || k.has('ControlLeft')) u -= 1;
       f -= this.touchMove.y; s += this.touchMove.x;
     }
-    const running = k.has('ShiftLeft') || k.has('ShiftRight') || this.touchMove.length() > 0.95;
+    const running = palmSprint || k.has('ShiftLeft') || k.has('ShiftRight') || this.touchMove.length() > 0.95;
     let speed = (running ? this.run : this.walk) * (this.fly ? 2.6 : 1);
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw); // forward
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);  // right

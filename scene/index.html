@@ -11,13 +11,16 @@
   <title>AIRFORM · 樱町绘境</title>
 </head>
 <body>
-  <canvas id="town" aria-label="樱町三维场景"></canvas>
+  <canvas id="town" tabindex="-1" aria-label="樱町三维场景"></canvas>
   <canvas id="magic-ink" aria-hidden="true"></canvas>
   <div id="hud">
     <header class="identity"><div class="seal" aria-hidden="true">桜</div><div><p>AIRFORM</p><h1>樱町绘境</h1></div></header>
     <div class="utilities">
       <button id="astra-toggle" title="启动/停止 Astra RGB-D 隔空作画" aria-pressed="false">Astra 隔空</button>
-      <button id="gesture-style" title="切换落笔手势：捏合绘 / 单指绘" aria-pressed="false">捏合绘</button>
+      <button id="head-toggle" aria-pressed="true" aria-keyshortcuts="K" title="独立切换头部视角（K）">头控开 · K</button>
+      <button id="head-center" disabled title="正视屏幕，重新设置头部中立位置">正视校准</button>
+      <button id="palm-walk" aria-pressed="true" aria-keyshortcuts="J" title="只张开左掌，让四指指向上、下、左、右。保持朝向半秒开始行走；拇指收拢疾跑，食指动作起跳。">移动开 · J</button>
+      <button id="gesture-style" aria-keyshortcuts="L" title="切换绘画方式（L）：双手绘、捏合绘、单指绘、绘画关。右手握拳可抓取实体。">双手绘 · L</button>
       <button id="draw-toggle" title="鼠标手绘魔法识别（G）" aria-pressed="false">鼠标手绘</button>
       <button id="hud-toggle" title="实景骨架与深度监控（V）" aria-pressed="false">深度监控</button>
       <button id="home" title="回花店（R）">回花店</button><button id="reset" title="清空天气与魔法（Delete）">重置</button>
@@ -26,9 +29,35 @@
     </div>
     <div id="reticle" aria-hidden="true"></div>
     <div id="status" role="status" aria-live="polite"></div>
-    <nav class="controls" aria-label="图形放置工具">
+    <nav class="controls" aria-label="手势百科">
+      <details id="gesture-guide">
+        <summary>手势百科</summary>
+        <div class="guide-content">
+          <div class="guide-switch" role="group" aria-label="百科章节">
+            <button type="button" data-guide="guide-actions" aria-controls="guide-actions" aria-pressed="true">操作手势</button>
+            <button type="button" data-guide="guide-sketches" aria-controls="guide-sketches" aria-pressed="false">绘画与生成物</button>
+          </div>
+          <section id="guide-actions" aria-label="操作手势">
+            <div id="lesson-choices" role="group" aria-label="选择操作示范"></div>
+            <article class="lesson-player">
+              <div class="lesson-heading"><h3 id="lesson-title">左掌行走</h3><kbd id="lesson-key">J</kbd></div>
+              <p id="lesson-instruction"></p>
+              <div class="lesson-pair">
+                <figure><figcaption>操作示范</figcaption><canvas id="lesson-input" width="480" height="300" aria-label="手势示意"></canvas></figure>
+                <figure><figcaption>场景反馈</figcaption><canvas id="lesson-result" width="480" height="300" aria-label="同步结果示意"></canvas></figure>
+              </div>
+              <p id="lesson-phase"></p>
+              <div class="lesson-transport"><button type="button" id="lesson-play">暂停</button><input id="lesson-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="示范进度"></div>
+            </article>
+          </section>
+          <section id="guide-sketches" aria-label="绘画与生成物" hidden>
+            <p>蓝色线条是示范笔迹，粉点是每一笔的起点。可分笔画，收笔后 3 秒内接着画。</p>
+            <div id="sketch-cards"></div>
+            <details id="manual-tools"><summary>手动放置生成物</summary><div id="tools"></div></details>
+          </section>
+        </div>
+      </details>
       <div class="tool-head"><span id="mode">按钮模拟</span><span id="hint">点击场景环视 · WASD 移动 · Esc 工具栏</span><span id="distance"></span></div>
-      <div id="tools"></div>
     </nav>
     <div id="metrics" hidden></div>
   </div>

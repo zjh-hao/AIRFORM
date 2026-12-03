@@ -88,16 +88,16 @@ def _sample_hand_depth_mm(depth, hand):
     if depth is None or not isinstance(hand, list) or len(hand) < 21:
         return None
     tip_mm = _sample_landmark_depth_mm(depth, hand[8])
-    if tip_mm is not None:
-        return {'tipMm': round(tip_mm, 1), 'source': '指尖实测'}
     palm_vals = []
-    for idx in (7, 9, 5, 13, 0):
+    for idx in (0, 5, 9, 13, 17):
         mm = _sample_landmark_depth_mm(depth, hand[idx])
         if mm is not None:
             palm_vals.append(mm)
-    if palm_vals:
-        palm_vals.sort()
-        return {'tipMm': round(float(palm_vals[len(palm_vals) // 2]), 1), 'source': '掌心深度辅助'}
+    palm_mm = round(float(np.median(palm_vals)), 1) if palm_vals else None
+    if tip_mm is not None:
+        return {'tipMm': round(tip_mm, 1), 'palmMm': palm_mm, 'source': '指尖实测'}
+    if palm_mm is not None:
+        return {'tipMm': palm_mm, 'palmMm': palm_mm, 'source': '掌心深度辅助'}
     return None
 
 
@@ -160,7 +160,7 @@ class CaptureManager:
         self.sequence = 0
         self.captured_at = 0
 
-    def start(self, mode='VIDEO', delegate='GPU', lite=False):
+    def start(self, mode='VIDEO', delegate='GPU', lite=False, head_pose=False):
         if mode not in ('VIDEO', 'IMAGE'):
             raise ValueError('Invalid Astra inference mode')
         if delegate not in ('GPU', 'CPU'):
@@ -176,7 +176,7 @@ class CaptureManager:
                 self.stop_event = threading.Event()
                 self.ready = threading.Event()
                 self.last_request = time.monotonic()
-                self.thread = threading.Thread(target=self._capture, args=(mode, delegate, bool(lite)),
+                self.thread = threading.Thread(target=self._capture, args=(mode, delegate, bool(lite), head_pose),
                                                name='astra-capture', daemon=True)
                 self.thread.start()
             if not self.ready.wait(32):
@@ -188,11 +188,11 @@ class CaptureManager:
                 self.last_request = time.monotonic()
                 return {'session': self.session, **self.metadata}
 
-    def _capture(self, mode, delegate, lite=False):
+    def _capture(self, mode, delegate, lite=False, head_pose=False):
         camera = None
         try:
             tracker = GpuHandTracker if delegate == 'GPU' else HandTracker
-            camera = TrackedAstra(self.factory, mode, tracker) if self.tracked else self.factory()
+            camera = TrackedAstra(self.factory, mode, tracker, head_pose=head_pose) if self.tracked else self.factory()
             with self.changed:
                 self.last_request = time.monotonic()
                 self.metadata = {**camera.registration.metadata, 'device': camera.info}
@@ -212,6 +212,8 @@ class CaptureManager:
                     'tracking': tracking,
                     'handDepths': hand_depths,
                 }
+                if head_pose:
+                    tracking_payload['headPose'] = timing.get('headPose')
                 tracking_bytes = json.dumps(tracking_payload, separators=(',', ':')).encode()
                 packet = None if lite else pack_frame(bgr, depth, {**self.metadata, **timing, 'sequence': sequence})
                 with self.changed:
@@ -428,6 +430,7 @@ def handler_for(manager, directory, port, sketch_recognizer=None, scene_director
                         body.get('inference', 'VIDEO'),
                         body.get('delegate', 'GPU'),
                         lite=bool(body.get('lite', False)),
+                        head_pose=body.get('headPose') is True,
                     ))
                 elif self.path == '/api/astra/stop':
                     manager.stop(body.get('session'))
@@ -514,6 +517,7 @@ def main():
     parser.add_argument('--port', type=int, default=4197)
     parser.add_argument('--probe', action='store_true')
     parser.add_argument('--open-browser', action='store_true')
+    parser.add_argument('--open-scene', action='store_true', help='Open the Sakuramachi scene on this server')
     parser.add_argument('--frames', type=int, default=30)
     parser.add_argument('--report', type=Path)
     args = parser.parse_args()
@@ -535,11 +539,12 @@ def main():
         parser.error('Build the frontend first: npm --prefix web run build')
     manager = CaptureManager(partial(IsolatedAstra, **options), tracked=True)
     port = args.port
-    url = f'http://127.0.0.1:{port}/?input=astra'
+    entry = '/scene/' if args.open_scene else '/'
+    url = f'http://127.0.0.1:{port}{entry}?input=astra'
     try:
         server = WorkshopServer(('127.0.0.1', port), handler_for(manager, DIST, port))
     except OSError:
-        if not args.open_browser or not experiment_is_running(port):
+        if not (args.open_browser or args.open_scene) or not experiment_is_running(port):
             raise
         webbrowser.open(url)
         return
@@ -547,7 +552,7 @@ def main():
     if SCENE_DIR.is_dir():
         print(f'AIRFORM Sakuramachi: http://127.0.0.1:{port}/scene/?input=astra', flush=True)
     threading.Thread(target=get_sketch_recognizer().status, name='sketch-warmup', daemon=True).start()
-    if args.open_browser:
+    if args.open_browser or args.open_scene:
         webbrowser.open(url)
     try:
         server.serve_forever(poll_interval=.2)

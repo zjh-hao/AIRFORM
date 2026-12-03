@@ -147,7 +147,10 @@ function frame(now){
   // Keep the target cadence across refresh ticks and skip missed slots after a stall.
   nextFrameAt = now + FRAME_INTERVAL_MS - ((now - nextFrameAt) % FRAME_INTERVAL_MS);
   const dt=SHOT||!last?0:Math.min(.1,(now-last)*.001);last=now;
-  if(!SHOT)player.update(dt);
+  if(!SHOT){
+    const {direction,sprint}=inputs.updateAstraInput(dt);
+    player.update(dt,direction,sprint);
+  }
   simT+=dt;ctx.physics.refreshDynamic();stepUpdates(dt,simT);
   inputs.step(dt,simT);audio.update(camera,dt);camera.getWorldDirection(look);
   // Keep the light-space projection paired with its shadow texture between refreshes.

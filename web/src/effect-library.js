@@ -4,10 +4,10 @@ import {drawHologram,holograms,loadHologram} from './hologram-library.js';
 import {loadCustomHologram} from './custom-hologram.js';
 
 export const brushes = {
-  drawing: {name:'矿物光笔', description:'张开右手解锁，捏合移动落笔，松开收笔。拖动画布可绕作品观察。'},
-  ion: {name:'离子流', accent:'#55dcff', position:'0%', description:'捏合画出航线，松手发射。青蓝色彗核沿原路飞行，留下收束的离子尾流。'},
-  aurora: {name:'极光绸带', accent:'#bd89ff', position:'50%', description:'捏合画出航线，松手发射。薄荷绿与紫色光带绕着笔迹交织。'},
-  ember: {name:'熔金星屑', accent:'#ffc361', position:'100%', description:'捏合画出航线，松手发射。金色彗核沿轨迹前进，火星从尾端散落。'},
+  drawing: {name:'矿物光笔', description:'右手食指定位，左手握拳落笔、张开收笔。拖动画布可绕作品观察。'},
+  ion: {name:'离子流', accent:'#55dcff', position:'0%', description:'右手指引航线，左手握拳绘制、张开发射。青蓝色彗核沿原路飞行，留下收束的离子尾流。'},
+  aurora: {name:'极光绸带', accent:'#bd89ff', position:'50%', description:'右手指引航线，左手握拳绘制、张开发射。薄荷绿与紫色光带绕着笔迹交织。'},
+  ember: {name:'熔金星屑', accent:'#ffc361', position:'100%', description:'右手指引航线，左手握拳绘制、张开发射。金色彗核沿轨迹前进，火星从尾端散落。'},
 };
 const palmGuide = '启动摄像头，平摊左手或右手。移动手掌改变位置，靠近或远离镜头调整大小。';
 

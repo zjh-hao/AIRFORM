@@ -102,7 +102,7 @@ const astraDelegate = new URLSearchParams(location.search).get('delegate') === '
 let astraBackend = astraDelegate === 'GPU' ? 'Python GPU · DirectML' : 'Python CPU';
 const astraMode = runningMode === 'IMAGE' ? 'IMAGE 逐帧图片识别' : 'VIDEO 视频跟踪';
 const disconnectInteraction = connectInteraction(window, () => ({ width: canvas.width, height: canvas.height }), projectPoint,
-  { gestureMode, canGrab: () => Boolean(cleanupScene?.hasShapes?.()) });
+  { gestureMode, twoHandPen: true, canGrab: () => Boolean(cleanupScene?.hasShapes?.()) });
 function depthSampleText(sample) {
   const mm = (sample.z * 1000).toFixed(0);
   switch (sample.source) {
@@ -113,33 +113,18 @@ function depthSampleText(sample) {
     default: return sample.reason;
   }
 }
-function drawingPrompt({ source, state, point, tracking, canResume }) {
-  if (source === 'stopped') return '已停止。点击“启动摄像头”后，先张开右手解锁。';
-  if (state === 'TrackingLost') return canResume
-    ? '绘画暂时中断：将右手放回画面并保持捏合，识别稳定后自动续画。'
-    : '尚未确认右手：请将右手完整放入画面，张开保持片刻。';
-  if (state === 'Rearming') return '等待解锁：请先张开右手，再捏合拇指与食指。';
-  if (tracking === 'boundary-paused') return '手部边缘短时失追：暂停落笔，回到刚才位置可续画；持续失追将收笔。';
-  if (tracking === 'pinch-paused') return '短暂漏检：暂停落笔，保持捏合即可继续。';
-  if (tracking === 'grab-paused') return '短暂漏检：保持握拳继续抓取移动。';
+function drawingPrompt({ source, state, point, tracking }) {
+  if (source === 'stopped') return '已停止。启动摄像头后，右手食指定位，左手握拳落笔。';
+  if (state === 'TrackingLost') return '等待右手食指进入画面。';
+  if (tracking === 'grab-paused') return '抓取暂时中断，请保持握拳。';
   if (state === 'Grabbing') {
     const label = cleanupScene?.grabbedLabel?.();
     return label
       ? `握拳抓取中：移动右手搬运 3D ${label}，张开手掌松开。`
       : '握拳中：请移近三维物体后再握拳抓取。';
   }
-  if (tracking === 'foreshortened') return '手指朝向镜头：使用三维手势判断；捏合绘画，松开收笔。';
-  if (state === 'Pinching') {
-    if (input.value === 'astra' && depthProjector.sample.source === 'depth-plane') return '正在连续绘画：深度暂缺，沿上一深度平面继续；保持捏合即可。';
-    if (!point) return '捏合已识别，但整只手没有可靠深度；已暂停绘画，深度恢复后继续。';
-    if (input.value === 'astra' && depthProjector.sample.source === 'kinematic-predicted') {
-      return '正在绘画：深度暂缺，使用短时骨架辅助预测。松开两指结束这一笔。';
-    }
-    return tracking === 'partial-hand' ? '正在绘画：使用可见手指；其他部位出画不强制收笔。'
-      : '捏合已识别，正在绘画。松开两指结束这一笔。';
-  }
-  if (canResume) return '右手已恢复：保持捏合片刻即可续画，无需重新张开。';
-  return point ? '已就绪：捏合拇指与食指并移动，即可绘画。' : '右手已就绪，等待可靠的手部深度。';
+  if (state === 'Pinching') return point ? '绘画中。张开左手收笔。' : '等待可靠的指尖位置，已暂停落笔。';
+  return '右手食指定位，左手握拳落笔、张开收笔。可在 3 秒内换位置续画。';
 }
 function showInteraction({ detail }) {
   if(document.body.dataset.effect==='solar')return;
@@ -157,15 +142,15 @@ function showInteraction({ detail }) {
     + `右手索引 ${handIndex ?? '--'} / pinch ratio ${ratio?.toFixed(3) ?? '--'}\n`
     + `手势 ${detail.gestureBasis ?? gestureMode} / 姿态 ${detail.pose ?? '--'} / 光标 ${detail.cursorSource ?? '--'}${detail.labelHeld ? ' / 短时保持手身份' : ''}\n`
     + (point ? `场景坐标 x=${point.x.toFixed(3)} y=${point.y.toFixed(3)} z=${point.z.toFixed(3)}\n` : '无有效右手或深度，光标隐藏\n')
-    + '青色 Idle / 绿色 Pinching / 橙色 Rearming（启动/清除后先张开；绘画中断后保持捏合可恢复）';
+    + '青色 Idle / 绿色 Pinching / 左手握拳落笔，张开收笔';
 }
 window.addEventListener('kineglow:interaction', showInteraction);
 function clearDrawing() {
   window.dispatchEvent(new CustomEvent('kineglow:clear'));
   $('#clear-status').textContent = '画布已清除';
-  $('#drawing-status').textContent = '画布已清除。摄像头保持运行，请先张开右手再重新绘画。';
+  $('#drawing-status').textContent = '画布已清除。摄像头保持运行，请用右手食指定位、左手握拳重新绘画。';
   $('#drawing-status').dataset.state = 'waiting';
-  $('#interaction').textContent = 'TrackingLost · 画布已清除，等待张开右手重新解锁';
+  $('#interaction').textContent = 'TrackingLost · 画布已清除，等待右手定位';
   $('#depth-point-status').textContent = '画布已清除，等待重新解锁';
 }
 const confirmClear=()=>{
@@ -294,7 +279,7 @@ function describeInput() {
     : `普通摄像头 · 固定绘画倍率 ${DRAWING_GAIN.multiplier.toFixed(2)}× · 按手掌尺度归一化的平面绘画`;
 }
 input.addEventListener('change', () => {
-  describeInput(); stopped('输入已切换，请启动摄像头并先张开右手');
+  describeInput(); stopped('输入已切换，请启动摄像头并伸出右手食指');
   if (input.value === 'webcam') void prepareBrowserInput();
 });
 describeInput();
@@ -310,7 +295,7 @@ function resetMetrics() {
 start.addEventListener('click', async () => {
   const request = ++cameraRequest;
   cameraLayout(true);
-  $('#drawing-status').textContent = document.body.dataset.effect==='solar'?'正在连接摄像头；画面就绪后请平摊任意一只手。':'正在连接摄像头；画面就绪后请张开右手。';
+  $('#drawing-status').textContent = document.body.dataset.effect==='solar'?'正在连接摄像头；画面就绪后请平摊任意一只手。':'正在连接摄像头；画面就绪后请伸出右手食指。';
   $('#drawing-status').dataset.state = 'waiting';
   busy = starting = true; resetMetrics(); controls();
   clearSkeleton();

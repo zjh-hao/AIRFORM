@@ -62,7 +62,7 @@ class HandTracker:
 class TrackedAstra:
     """Overlap capture with inference and keep at most one waiting RGB-D pair."""
 
-    def __init__(self, factory, mode, tracker_factory=HandTracker):
+    def __init__(self, factory, mode, tracker_factory=HandTracker, head_pose=False):
         self.tracker = tracker_factory(mode)
         try:
             self.camera = factory()
@@ -78,6 +78,10 @@ class TrackedAstra:
         self.stopped = False
         self.latest = self.error = None
         self.sequence = 0
+        self.head = None
+        if head_pose:
+            from .head_pose import HeadPoseWorker
+            self.head = HeadPoseWorker()
         self.thread = threading.Thread(target=self._capture, name='astra-pair-reader', daemon=True)
         self.thread.start()
 
@@ -88,6 +92,8 @@ class TrackedAstra:
                     if self.stopped:
                         return
                 bgr, depth, timing = self.camera.read()
+                if self.head:
+                    self.head.submit(bgr, timing['captured_monotonic'])
                 with self.changed:
                     self.sequence += 1
                     self.latest = (bgr, depth, {**timing, 'sequence': self.sequence})
@@ -105,12 +111,16 @@ class TrackedAstra:
             bgr, depth, timing = self.latest
             self.latest = None
         tracking = self.tracker.detect(bgr, timing['captured_monotonic'])
+        if self.head:
+            timing = {**timing, 'headPose': self.head.snapshot()}
         return bgr, depth, {**timing, 'tracking': tracking}
 
     def close(self):
         with self.changed:
             self.stopped = True
         self.thread.join()  # IsolatedAstra.read() has a timeout. Keep pipe ownership exclusive.
+        if self.head:
+            self.head.close()
         try:
             self.camera.close()
         finally:

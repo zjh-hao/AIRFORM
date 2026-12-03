@@ -1,16 +1,10 @@
+import { getFingerMetrics } from './hand-metrics.js';
+import { GripMotion, palmSample } from './grip-motion.js';
 import * as T from 'three';
 
-const SKETCH_SETTLE_MS = 850;
-const MULTI_STROKE_WINDOW_MS = 4500;
+import { leftPenDown, sceneHandRoles, SKETCH_SETTLE_MS } from './two-hand-pen.js';
 const MAX_PENDING_STROKES = 12;
 const ASTRA_DRAW_GAIN = 0.5;
-
-const FINGER_JOINTS = [
-  [8, 6, 5],
-  [12, 10, 9],
-  [16, 14, 13],
-  [20, 18, 17],
-];
 
 const DISPLAY_LABELS = Object.freeze({
   sun: '太阳',
@@ -51,44 +45,6 @@ function detectPinchRatio(hand, world) {
     }
   }
   return Infinity;
-}
-
-function getFingerMetrics(hand, world) {
-  const useWorld = Array.isArray(world) && world.length === 21;
-  const pts = useWorld ? world : hand;
-  if (!pts?.[0]) return null;
-  const dist = (a, b) => (useWorld
-    ? Math.hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y, pts[a].z - pts[b].z)
-    : Math.hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y));
-  const ratios = [];
-  let curled = 0;
-  let extended = 0;
-  let backCurled = 0;
-  for (let i = 0; i < FINGER_JOINTS.length; i++) {
-    const [tip, pip, mcp] = FINGER_JOINTS[i];
-    const dTip = dist(tip, 0);
-    const dPip = dist(pip, 0);
-    const dMcp = dist(mcp, 0);
-    if (!(dMcp > 1e-6)) {
-      ratios.push(1.0);
-      continue;
-    }
-    const r = dTip / dMcp;
-    ratios.push(r);
-    const isCurled = r <= 1.32 || dTip <= dPip * 1.10;
-    const isExtended = r >= 1.44 && dTip > dPip * 1.12;
-    if (isCurled) {
-      curled++;
-      if (i > 0) backCurled++;
-    }
-    if (isExtended) extended++;
-  }
-  return {
-    fist: curled === 4 || (backCurled === 3 && ratios[0] <= 1.38),
-    openForRelease: extended >= 2,
-    indexPointing: ratios[0] >= 1.46 && backCurled >= 2 && ratios[1] <= 1.40,
-    indexOpenStop: extended >= 3 || ratios[0] <= 1.24,
-  };
 }
 
 function mapComfortX(mirroredX) {
@@ -153,6 +109,8 @@ export function createAstraBridge({
   effects,
   feedback,
   onTelemetry,
+  onHeadPose,
+  onWalkPalm,
   onStateChange,
 }) {
   const root = new T.Group();
@@ -190,12 +148,19 @@ export function createAstraBridge({
 
   const ndcVec = new T.Vector3();
   const rayDirVec = new T.Vector3();
-  const grabOffsetVec = new T.Vector3();
+  const grip = new GripMotion();
+  const grabStart = new T.Vector3(), gripDelta = new T.Vector3();
+  const grabAxes = new T.Quaternion(), contactOffset = new T.Vector3();
+  let grabSpan = 0, grabAspect = 1, depthGain = 0;
+  let hovered = null, lastHit = null, lastHitAt = -Infinity;
+  let rightVisible = false;
+  const hoverBlue = new T.Color('#42abff'), grabYellow = new T.Color('#ffe04c');
+  const cursorColor = new T.Color();
   const lastCursorWorld = new T.Vector3();
   const lastCursorRay = new T.Vector3(0, 0, -1);
 
   let depthMode = 'rgbd'; // 'rgbd' | '2d-plane'
-  let gestureStyle = 'pinch'; // 'pinch' | 'index'
+  let gestureStyle = 'two-hand';
   let drawMode = false;
   let astraRunning = false;
   let astraStarting = false;
@@ -219,15 +184,12 @@ export function createAstraBridge({
 
   let drawingActive = false;
   let pinchLostAt = 0;
-  let grabbing = false;
-  let grabTarget = null;
+
   let handLostAt = 0;
-  let lastHandAnchor = null;
 
   let activeScreenStroke = null;
   let astraDrawOrigin = null;
   let pendingScreenStrokes = [];
-  let firstPendingAt = 0;
   let settleTimer = null;
   let settleDeadlineAt = 0;
   let recognizing = false;
@@ -241,6 +203,7 @@ export function createAstraBridge({
   let lastRecognition = null;
   let gestureState = 'Idle';
   let latestLandmarks = [];
+  let latestHeadPose = null;
   let latestInferenceMs = 0;
   let latestHostGapMs = 0;
   let latestPinchRatio = Infinity;
@@ -268,6 +231,7 @@ export function createAstraBridge({
       p95GapMs: p95Ms,
       frames,
       landmarks: latestLandmarks,
+      headPose: latestHeadPose,
       inferenceMs: latestInferenceMs,
       hostPairGapMs: latestHostGapMs,
       pinchRatio: latestPinchRatio,
@@ -296,8 +260,21 @@ export function createAstraBridge({
     if (stroke.length < 512) stroke.push([px, py]);
   }
 
+  function clearGrip() {
+    grip.reset();
+    hovered = lastHit = null;
+    rightVisible = false;
+    lastHitAt = -Infinity;
+  }
+
   function stepOverlay(dt = 0.016) {
+    const now = performance.now();
     if (hasCursor) {
+      if (grip.held) {
+        const screen = gripDelta.copy(grip.held.position).add(contactOffset).project(camera);
+        targetNormX = (1+screen.x)/2;
+        targetNormY = (1-screen.y)/2;
+      }
       const smooth = 1 - Math.exp(-Math.max(0.001, dt) * 28);
       dispNormX += (targetNormX - dispNormX) * smooth;
       dispNormY += (targetNormY - dispNormY) * smooth;
@@ -310,9 +287,13 @@ export function createAstraBridge({
       root.position.copy(worldPos);
       const s = T.MathUtils.clamp(camera.position.distanceTo(worldPos) * 0.036, 0.07, 0.55);
       root.scale.setScalar(s);
-      cursorOrb.material.color.set(
-        gestureState === 'Grabbing' ? '#ffbc5e' : gestureState === 'Pinching' ? '#ff91c7' : '#6ff6ff'
-      );
+      hovered = rightVisible && !drawMode && !grip.held && now-lastFrameAt<320
+        ? effects.pickMovable(camera.position,lastCursorRay) : null;
+      if (hovered) { lastHit = hovered; lastHitAt = now; }
+      if (grip.held) cursorColor.copy(grabYellow);
+      else if (hovered || grip.pending) cursorColor.copy(hoverBlue).lerp(grabYellow,(1-Math.cos(now*.008))*.5);
+      else cursorColor.set(gestureState === 'Pinching' ? '#ff8ad4' : '#66f6ff');
+      cursorOrb.material.color.copy(cursorColor);
 
       if (drawingActive && activeScreenStroke) {
         const minSpacing = astraDrawOrigin ? 4 * ASTRA_DRAW_GAIN : 4;
@@ -323,7 +304,6 @@ export function createAstraBridge({
     }
 
     if (!inkCtx) return;
-    const now = performance.now();
     if (fadeClearAt && now >= fadeClearAt) {
       fadeClearAt = 0;
       if (!drawingActive && !pendingScreenStrokes.length) activeScreenStroke = null;
@@ -363,7 +343,7 @@ export function createAstraBridge({
     if (hasCursor) {
       const cx = dispNormX * viewW;
       const cy = dispNormY * viewH;
-      const col = gestureState === 'Grabbing' ? '#ffc05c' : gestureState === 'Pinching' ? '#ff8ad4' : '#66f6ff';
+      const col = cursorColor.getStyle();
 
       inkCtx.save();
       inkCtx.strokeStyle = col;
@@ -466,12 +446,11 @@ export function createAstraBridge({
       settleTimer = null;
     }
     settleDeadlineAt = 0;
-    if (recognizing || !pendingScreenStrokes.length) return null;
+    if (drawingActive || recognizing || !pendingScreenStrokes.length) return null;
 
     const batch = pendingScreenStrokes;
     const placeDepthM = lockedDepthM ?? sceneDistance;
     pendingScreenStrokes = [];
-    firstPendingAt = 0;
     lockedDepthM = null;
     astraDrawOrigin = null;
 
@@ -509,6 +488,7 @@ export function createAstraBridge({
       return applyRecognizedResult(resp.data, resp.recognizeMs, centerWorld, endpointWorld);
     } finally {
       recognizing = false;
+      if (!drawingActive && !settleTimer && pendingScreenStrokes.length) void flushPendingStrokes();
       fadeClearAt = performance.now() + 180;
     }
   }
@@ -526,7 +506,6 @@ export function createAstraBridge({
     }
     settleDeadlineAt = 0;
     pendingScreenStrokes = [];
-    firstPendingAt = 0;
     lockedDepthM = null;
     activeScreenStroke = null;
     astraDrawOrigin = null;
@@ -542,37 +521,15 @@ export function createAstraBridge({
       return;
     }
 
-    const now = performance.now();
-    if (!firstPendingAt || now - firstPendingAt > MULTI_STROKE_WINDOW_MS) {
-      pendingScreenStrokes = [];
-      firstPendingAt = now;
-    }
     if (pendingScreenStrokes.length >= MAX_PENDING_STROKES) pendingScreenStrokes.shift();
     pendingScreenStrokes.push(pts);
     scheduleSettle();
   }
 
-  function selectActiveHand(tracking) {
-    const handed = tracking?.handedness ?? [];
-    const lms = tracking?.landmarks ?? [];
-    if (!lms.length) return null;
-    if (lms.length === 1) {
-      lastHandAnchor = lms[0]?.[9] ? { ...lms[0][9] } : null;
-      handLostAt = 0;
-      return 0;
-    }
-    for (let i = 0; i < handed.length; i++) {
-      if (handed[i]?.[0]?.categoryName === 'Right') {
-        lastHandAnchor = lms[i]?.[9] ? { ...lms[i][9] } : null;
-        handLostAt = 0;
-        return i;
-      }
-    }
-    return 0;
-  }
-
   function handleTrackingPacket(packet) {
     const now = performance.now();
+    latestHeadPose = packet.headPose ?? null;
+    onHeadPose?.(latestHeadPose, now);
     if (!startClock) startClock = now;
     if (lastFrameAt > 0) {
       frameIntervals.push(now - lastFrameAt);
@@ -586,12 +543,22 @@ export function createAstraBridge({
     latestInferenceMs = tracking?.inferenceMs ?? 0;
     latestHostGapMs = packet.host_pair_gap_ms ?? 0;
 
-    const handIdx = selectActiveHand(tracking);
+    const { right: handIdx, walk } = sceneHandRoles(tracking);
+    const left = walk && !drawMode ? latestLandmarks[0] : null;
+    onWalkPalm?.(left, now, left ? tracking.worldLandmarks?.[0] : null);
     const hand = handIdx !== null ? tracking?.landmarks?.[handIdx] : null;
     const world = handIdx !== null ? tracking?.worldLandmarks?.[handIdx] : null;
     const depthEntry = handIdx !== null ? packet.handDepths?.[handIdx] : null;
 
+    rightVisible = Boolean(hand);
+    if (drawMode) { onTelemetry?.(telemetrySnapshot()); return; }
     if (!hand) {
+      grip.update(now,null,false,false,null);
+      hovered = lastHit = null;
+      if (!drawMode && drawingActive) {
+        drawingActive = false;
+        finishCurrentStroke();
+      }
       if (!handLostAt) handLostAt = now;
       if (now - handLostAt > 320) {
         hasCursor = false;
@@ -600,10 +567,7 @@ export function createAstraBridge({
           drawingActive = false;
           finishCurrentStroke();
         }
-        if (grabbing) {
-          grabbing = false;
-          grabTarget = null;
-        }
+        clearGrip();
       }
       onTelemetry?.(telemetrySnapshot());
       return;
@@ -629,29 +593,33 @@ export function createAstraBridge({
     const ratio = detectPinchRatio(hand, world);
     latestPinchRatio = ratio;
     const metrics = getFingerMetrics(hand, world);
-    const cursorPos = worldPointFromNorm(normX, normY, sceneDistance);
-
-    if (grabbing) {
-      if (metrics?.openForRelease) {
-        grabbing = false;
-        if (grabTarget) feedback(`已释放 ${grabTarget.label}`);
-        grabTarget = null;
-      } else if (grabTarget) {
-        effects.moveMovable(grabTarget, cursorPos.clone().add(grabOffsetVec));
-      }
-    } else if (!drawingActive && metrics?.fist) {
-      const target = effects.nearestMovable?.(camera.position, lastCursorRay);
-      if (target) {
-        grabbing = true;
-        grabTarget = target;
-        grabOffsetVec.copy(target.position).sub(cursorPos);
-        if (grabOffsetVec.length() > 3.5) grabOffsetVec.set(0, 0, 0);
-        feedback(`握拳抓取 ${target.label} · 移动位置，张手释放`);
-      }
+    const previous = grip.held;
+    const palm = palmSample(hand, depthEntry);
+    const candidate = hovered ?? (now-lastHitAt <= 120 ? lastHit : null);
+    const displacement = grip.update(now,candidate,metrics?.tightFist,metrics?.openForRelease,palm,metrics?.holdingFist);
+    if (grip.held && grip.held !== previous) {
+      if (drawingActive) { drawingActive = false; finishCurrentStroke(); }
+      const target = grip.held;
+      grabStart.copy(target.position);
+      camera.getWorldQuaternion(grabAxes);
+      const depth = -gripDelta.copy(grabStart).applyMatrix4(camera.matrixWorldInverse).z;
+      grabSpan = 2*Math.max(.5,depth)*Math.tan(T.MathUtils.degToRad(camera.fov/2))/camera.zoom;
+      grabAspect = camera.aspect;
+      depthGain = depthMode==='rgbd' ? (palm.z!=null && palm.z>680 ? 20/570 : 8.8/340) : 0;
+      contactOffset.copy(target.contact).sub(grabStart);
+      feedback(`已抓住 ${target.label} · 移动手掌搬运，张手释放`);
+    } else if (previous && !grip.held) {
+      feedback(`已释放 ${previous.label}`);
     }
-
-    if (!grabbing) {
-      const wantDraw = gestureStyle === 'index'
+    if (grip.held && displacement) {
+      const pos = gripDelta.set(displacement.x*grabSpan*grabAspect, -displacement.y*grabSpan,
+        -displacement.z*depthGain).multiplyScalar(1.12).applyQuaternion(grabAxes).add(grabStart);
+      if (!effects.moveMovable(grip.held,pos)) clearGrip();
+    }
+    if (!grip.held) {
+      const wantDraw = gestureStyle === 'off' || metrics?.fist ? false : gestureStyle === 'two-hand'
+        ? leftPenDown(tracking, handIdx, drawingActive, getFingerMetrics)
+        : gestureStyle === 'index'
         ? (drawingActive ? !metrics?.indexOpenStop : Boolean(metrics?.indexPointing))
         : (drawingActive ? ratio < 0.60 : ratio <= 0.42);
 
@@ -668,7 +636,7 @@ export function createAstraBridge({
         activeScreenStroke = [];
       } else if (!wantDraw && drawingActive) {
         if (!pinchLostAt) pinchLostAt = now;
-        if (now - pinchLostAt >= (gestureStyle === 'index' ? 140 : 240)) {
+        if (gestureStyle === 'two-hand' || now - pinchLostAt >= (gestureStyle === 'index' ? 140 : 240)) {
           drawingActive = false;
           pinchLostAt = 0;
           finishCurrentStroke();
@@ -678,9 +646,11 @@ export function createAstraBridge({
       }
     }
 
-    const origin = grabbing ? null : astraDrawOrigin;
-    targetNormX = origin ? T.MathUtils.lerp(origin.x, normX, ASTRA_DRAW_GAIN) : normX;
-    targetNormY = origin ? T.MathUtils.lerp(origin.y, normY, ASTRA_DRAW_GAIN) : normY;
+    const origin = grip.held ? null : astraDrawOrigin;
+    if (!grip.pending && !grip.held) {
+      targetNormX = origin ? T.MathUtils.lerp(origin.x, normX, ASTRA_DRAW_GAIN) : normX;
+      targetNormY = origin ? T.MathUtils.lerp(origin.y, normY, ASTRA_DRAW_GAIN) : normY;
+    }
     if (!hasCursor) {
       dispNormX = targetNormX;
       dispNormY = targetNormY;
@@ -693,7 +663,7 @@ export function createAstraBridge({
       activeScreenStroke.push([targetNormX * viewW, targetNormY * viewH]);
     }
 
-    gestureState = grabbing ? 'Grabbing' : drawingActive ? 'Pinching' : 'Idle';
+    gestureState = grip.held ? 'Grabbing' : drawingActive ? 'Pinching' : 'Idle';
     onTelemetry?.(telemetrySnapshot());
   }
 
@@ -710,7 +680,7 @@ export function createAstraBridge({
       const res = await fetch('/api/astra/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-KineGlow-Client': '1' },
-        body: JSON.stringify({ inference: 'VIDEO', delegate: 'GPU', lite: true }),
+        body: JSON.stringify({ inference: 'VIDEO', delegate: 'GPU', lite: true, headPose: true }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || 'Astra 启动失败');
@@ -733,7 +703,7 @@ export function createAstraBridge({
       frameIntervals.length = 0;
       if (document.pointerLockElement === canvas) document.exitPointerLock();
       emitState();
-      feedback(gestureStyle === 'index'
+      feedback(gestureStyle === 'off' ? '手势绘画已关闭，右手仍可抓取。' : gestureStyle === 'two-hand' ? '右手食指定位，左手握拳落笔，张开收笔。停笔 3 秒识别。' : gestureStyle === 'index'
         ? 'Astra 已连接（单指直绘）：伸食指作画，五指张开识别，握拳抓取'
         : 'Astra 已连接（宽松捏合）：轻捏拇指食指作画，张开识别，握拳抓取');
 
@@ -785,10 +755,10 @@ export function createAstraBridge({
     abortController?.abort();
     abortController = null;
     drawingActive = false;
-    grabbing = false;
-    grabTarget = null;
+    clearGrip();
     hasCursor = drawMode;
     latestLandmarks = [];
+    latestHeadPose = null;
     cancelPendingStrokes();
     emitState();
     onTelemetry?.(telemetrySnapshot());
@@ -804,6 +774,12 @@ export function createAstraBridge({
   }
 
   function setDrawMode(enabled) {
+    if (Boolean(enabled) === drawMode) return;
+    if (drawingActive) {
+      drawingActive = false;
+      finishCurrentStroke();
+    }
+    clearGrip();
     drawMode = Boolean(enabled);
     if (drawMode) {
       if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -829,15 +805,15 @@ export function createAstraBridge({
   }
 
   function setGestureStyle(style) {
-    gestureStyle = style === 'index' ? 'index' : 'pinch';
-    drawingActive = false;
+    if (!drawMode && drawingActive) {
+      drawingActive = false;
+      finishCurrentStroke();
+    }
+    gestureStyle = ['index', 'pinch', 'off'].includes(style) ? style : 'two-hand';
     pinchLostAt = 0;
-    activeScreenStroke = null;
-    if (pendingScreenStrokes.length) scheduleSettle();
-    else cancelPendingStrokes();
     emitState();
     onTelemetry?.(telemetrySnapshot());
-    feedback(gestureStyle === 'index'
+    feedback(gestureStyle === 'off' ? '手势绘画已关闭，右手仍可抓取。' : gestureStyle === 'two-hand' ? '右手食指定位，左手握拳落笔，张开收笔。停笔 3 秒识别。' : gestureStyle === 'index'
       ? '已切为「单指直绘」：仅伸出食指即可隔空作画，张开五指结束'
       : '已切为「宽松捏合」：拇指与食指轻靠作画，松开结束');
   }
@@ -911,7 +887,7 @@ export function createAstraBridge({
     stepOverlay,
     resizeOverlay,
     recognizeStrokes,
-    resetStrokes: cancelPendingStrokes,
+    resetStrokes: () => { clearGrip(); cancelPendingStrokes(); },
     getTelemetry: telemetrySnapshot,
     getSessionToken: () => sessionToken,
     isDrawMode: () => drawMode,

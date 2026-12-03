@@ -1,3 +1,4 @@
+import { leftPenDown } from '../../scene/src/two-hand-pen.js';
 // P0-A geometry and thresholds; pixel aspect ratio matters for distances.
 import { GestureScale, BOUNDARY, inImage } from './gesture-scale.js';
 import { STROKE_CONTINUITY } from './stroke-continuity.js';
@@ -23,10 +24,11 @@ export function mapPoint(tip) {
 }
 
 export class HandInteraction {
-  constructor(projectPoint = mapPoint, { gestureMode = 'world', canGrab = null } = {}) {
+  constructor(projectPoint = mapPoint, { gestureMode = 'world', canGrab = null, twoHandPen = false } = {}) {
     this.projectPoint = projectPoint;
     this.gestureMode = gestureMode;
     this.canGrab = canGrab;
+    this.twoHandPen = twoHandPen;
     this.gestureScale = gestureMode === 'legacy' ? new GestureScale() : new HandGesture();
     this.identity = new HandIdentity();
     this.reset();
@@ -60,16 +62,16 @@ export class HandInteraction {
     if (source === 'stopped') this.reset();
     const interrupted = gap > PINCH.maxGapMs;
     const tip = landmarks?.[0]?.[8], previous = this.lastVisible;
-    const resumeNearby = enhanced && interrupted && !this.boundaryPaused && previous?.stablePinch &&
+    const resumeNearby = !this.twoHandPen && enhanced && interrupted && !this.boundaryPaused && previous?.stablePinch &&
       timestamp - previous.timestamp <= STROKE_CONTINUITY.processingGapMs &&
       this.state === 'Pinching' && landmarks?.length === 1 && handedness?.[0]?.[0]?.categoryName === 'Right' &&
       tip && Math.hypot(tip.x - previous.tip.x, tip.y - previous.tip.y) < .09;
-    if (interrupted && !resumeNearby) this.reset({ allowResume: source === '摄像头' });
+    if (interrupted && !resumeNearby) this.reset({ allowResume: !this.twoHandPen && source === '摄像头' });
 
     // Labels refer to the unmodified model input. Never infer handedness from X.
     // Ambiguous duplicate Right labels fail closed instead of switching hands.
     const selected = source === '摄像头' ? this.identity.select({ landmarks, worldLandmarks, handedness, timestamp },
-      this.gestureMode !== 'legacy' && this.state === 'Pinching' && this.lastVisible?.stablePinch) : { index: null };
+      !this.twoHandPen && this.gestureMode !== 'legacy' && this.state === 'Pinching' && this.lastVisible?.stablePinch) : { index: null };
     const handIndex = selected.index;
     const points = handIndex === null ? null : landmarks?.[handIndex];
     let observation = points ? this.gestureScale.observe(points, width, height, timestamp, worldLandmarks?.[handIndex]) : null;
@@ -82,7 +84,7 @@ export class HandInteraction {
     const holdMs = this.lastVisible?.boundary ? BOUNDARY.pauseMs : this.gestureMode === 'legacy' ? 120 : 150;
     const incompleteRight = this.gestureMode !== 'legacy' && inImage(points?.[8]) && !observation;
     if (source === '摄像头' && (landmarks?.length === 0 || observation?.basis === 'unreliable' || incompleteRight)
-        && (this.state === 'Pinching' || this.state === 'Grabbing')
+        && ((!this.twoHandPen && this.state === 'Pinching') || this.state === 'Grabbing')
         && (this.lastVisible?.boundary || this.lastVisible?.stablePinch || this.state === 'Grabbing')
         && timestamp-this.lastVisible?.timestamp <= holdMs) {
       this.boundaryPaused = true; this.pendingSince = null; this.grabPendingSince = null;
@@ -112,7 +114,7 @@ export class HandInteraction {
     // Hand identity/gesture qualification depends on the RGB landmarks. A depth
     // hole at the fingertip is not loss of the hand: keep the gesture state so
     // valid depth can start a new independent stroke without forced reopening.
-    let qualified = ratio !== null;
+    let qualified = this.twoHandPen ? inImage(points?.[8]) : ratio !== null;
     if (!qualified) this.rightSince = null;
     else {
       this.rightSince ??= timestamp;
@@ -120,7 +122,7 @@ export class HandInteraction {
       qualified = timestamp - this.rightSince >= PINCH.handConfirmMs;
     }
     if (!qualified) {
-      this.resumeAllowed = source === '摄像头' && (this.state === 'Pinching' || this.resumeAllowed);
+      this.resumeAllowed = !this.twoHandPen && source === '摄像头' && (this.state === 'Pinching' || this.resumeAllowed);
       if (this.resumeAllowed) this.lossSince ??= timestamp;
       else this.lossSince = null;
       this.state = 'TrackingLost'; this.pendingSince = null; this.grabPendingSince = null;
@@ -130,7 +132,7 @@ export class HandInteraction {
       else this.projectPoint.reset?.();
     } else {
       this.lossSince = null;
-      if (this.state === 'TrackingLost') this.state = this.resumeAllowed ? 'Idle' : 'Rearming';
+      if (this.state === 'TrackingLost') this.state = this.twoHandPen || this.resumeAllowed ? 'Idle' : 'Rearming';
       const grabAllowed = typeof this.canGrab === 'function' && Boolean(this.canGrab());
       const fistState = grabAllowed && this.state !== 'Pinching' && this.state !== 'Rearming'
         ? detectFist(points, worldLandmarks?.[handIndex], width, height) : null;
@@ -146,7 +148,7 @@ export class HandInteraction {
         } else {
           this.pendingSince = null;
         }
-      } else if (this.state === 'Pinching') {
+      } else if (this.state === 'Pinching' && !this.twoHandPen) {
         this.grabPendingSince = null;
         // Keep the stroke through brief ratio spikes; invalid tracking still ends above.
         if (ratio < thresholds.release) this.pendingSince = null;
@@ -159,7 +161,7 @@ export class HandInteraction {
           const length = (a,b) => Math.hypot(...['x','y','z'].map(k=>world?.[a]?.[k]-world?.[b]?.[k]));
           const palm = length(0,9), separation = length(4,8);
           const conflicting = this.gestureMode === 'legacy' && palm > 1e-6 && separation / palm <= PINCH.enter;
-          const confirmMs = observation.projectedContact ? (observation.pose === 'foreshortened'
+          const confirmMs = observation.projectedContact ? (observation?.pose === 'foreshortened'
             ? HAND_GEOMETRY.foreshortenedConflictMs : HAND_GEOMETRY.conflictConfirmMs)
             : conflicting ? 100 : PINCH.releaseConfirmMs;
           if (timestamp - this.pendingSince >= confirmMs) {
@@ -174,6 +176,12 @@ export class HandInteraction {
           this.state = 'Grabbing';
           this.grabPendingSince = null;
         }
+      } else if (this.twoHandPen) {
+        this.grabPendingSince = null;
+        const down = leftPenDown({ landmarks, worldLandmarks, handedness }, handIndex,
+          this.state === 'Pinching', (hand, world) => detectFist(hand, world, width, height));
+        this.state = down ? 'Pinching' : 'Idle';
+        this.pendingSince = null;
       } else {
         this.grabPendingSince = null;
         const confirmed = this.state === 'Rearming' ? ratio >= thresholds.release : ratio <= thresholds.enter;
@@ -188,14 +196,14 @@ export class HandInteraction {
       }
     }
     const point = qualified ? this.projectPoint(points[8], depthFrame, points, timestamp,
-      { foreshortened: observation.pose === 'foreshortened' }) : null;
+      { foreshortened: observation?.pose === 'foreshortened' }) : null;
     const cursorPoint = qualified ? (this.projectPoint.cursorPoint ? this.projectPoint.cursorPoint() : point) : null;
     if (qualified && (this.state === 'Pinching' || this.state === 'Grabbing' || ratio >= thresholds.release)) this.resumeAllowed = false;
-    if (qualified) this.lastVisible = { timestamp, tip: { ...points[8] }, thumb: { ...points[4] }, boundary: observation.boundary,
+    if (qualified) this.lastVisible = { timestamp, tip: { ...points[8] }, thumb: { ...points[4] }, boundary: observation?.boundary,
       cursorPoint: cursorPoint ? { ...cursorPoint } : null,
       pinched: this.state === 'Pinching' && ratio <= thresholds.enter,
       stablePinch: this.state === 'Pinching' && (ratio <= thresholds.enter && this.lastVisible?.pinched === true
-        || observation.basis === 'world' && ratio < thresholds.release && this.lastVisible?.stablePinch === true) };
+        || observation?.basis === 'world' && ratio < thresholds.release && this.lastVisible?.stablePinch === true) };
     const result = { state: this.state, point, timestamp, source, ratio: qualified ? ratio : null, handIndex: qualified ? handIndex : null };
     if(enhanced)Object.assign(result,{enhanced:true,processingResume:!!resumeNearby && qualified && this.state==='Pinching'});
     if (source === '摄像头' && this.gestureMode !== 'legacy') Object.assign(result, {
@@ -203,15 +211,15 @@ export class HandInteraction {
       gestureBasis: observation?.basis ?? 'missing', pose: observation?.pose ?? 'unknown', labelHeld: !!selected.held });
     if (this.state === 'Pinching' && this.pendingSince !== null) {
       result.releasePending = true;
-      if (observation?.projectedContact && observation.pose === 'foreshortened' && !selected.held)
+      if (observation?.projectedContact && observation?.pose === 'foreshortened' && !selected.held)
         result.retainPendingPath = true;
     }
     // Only an actual far relocation after a pause splits the pen session.
     if (point && this.projectPoint.motionStatus?.()?.relocated) result.breakStroke = true;
     if (this.resumeAllowed) result.canResume = true;
     if (this.resumeAllowed && !qualified && Number.isFinite(ratio)) result.requalifyingRight = true;
-    if (qualified && observation.partial) result.tracking = 'partial-hand';
-    if (qualified && observation.pose === 'foreshortened') result.tracking = 'foreshortened';
+    if (qualified && observation?.partial) result.tracking = 'partial-hand';
+    if (qualified && observation?.pose === 'foreshortened') result.tracking = 'foreshortened';
     return result;
   }
 }
