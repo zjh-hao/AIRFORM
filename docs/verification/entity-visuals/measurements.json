@@ -1,0 +1,2534 @@
+{
+  "crown_inner_wall_roi": [
+    750,
+    381,
+    783,
+    435
+  ],
+  "quality": {
+    "high": {
+      "arc_luminance": {
+        "before": {
+          "p90": 227.3662,
+          "above_245": 140,
+          "pixels": 1782
+        },
+        "arc-control": {
+          "p90": 250.16259999999997,
+          "above_245": 287,
+          "pixels": 1782
+        },
+        "after": {
+          "p90": 196.1324,
+          "above_245": 0,
+          "pixels": 1782
+        }
+      },
+      "before": {
+        "runtime": {
+          "gpu": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A788) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+          "canvas": [
+            1280,
+            720
+          ],
+          "quality": {
+            "name": "high",
+            "pixelRatio": 1,
+            "msaa": 4,
+            "shadowMap": 4096,
+            "shadowSize": 75,
+            "petals": 1
+          }
+        },
+        "signs": [
+          {
+            "text": "A",
+            "width": 98,
+            "height": 110,
+            "gap": 0.0089999985396862,
+            "backGap": 0.0089999985396862
+          },
+          {
+            "text": "SKY",
+            "width": 272.1318359375,
+            "height": 113,
+            "gap": 0.0089999985396862,
+            "backGap": 0.0089999985396862
+          },
+          {
+            "text": "LOVE",
+            "width": 350.81640625,
+            "height": 113,
+            "gap": 0.0089999985396862,
+            "backGap": 0.0089999985396862
+          },
+          {
+            "text": "WWWW",
+            "width": 543.724609375,
+            "height": 110,
+            "gap": 0.0089999985396862,
+            "backGap": 0.0089999985396862
+          },
+          {
+            "text": "\u685c",
+            "width": 152,
+            "height": 150,
+            "gap": 0.0089999985396862,
+            "backGap": 0.0089999985396862
+          },
+          {
+            "text": "\u6a31\u753a\u7ed8\u5883",
+            "width": 614,
+            "height": 151,
+            "gap": 0.0089999985396862,
+            "backGap": 0.0089999985396862
+          }
+        ],
+        "flower": {
+          "initial": 0.05,
+          "visible": [
+            72,
+            0,
+            72
+          ],
+          "tested": 216,
+          "ground": 0
+        },
+        "butterfly": {
+          "travel": 0.424508956778184,
+          "wingLayer": 2
+        },
+        "crown": {
+          "warm": {
+            "margin": -0.08801621901943724,
+            "rotation": 20.928829385640913,
+            "metalness": 0.78,
+            "roughness": 0.22,
+            "emissions": [
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            "daylight": 1,
+            "turn": [
+              {
+                "rotation": 20.928829385640913,
+                "y": 2.3075308674677717
+              },
+              {
+                "rotation": 21.71422754903835,
+                "y": 2.2278440610317554
+              },
+              {
+                "rotation": 22.499625712435787,
+                "y": 2.0948982143001667
+              },
+              {
+                "rotation": 23.28502387583322,
+                "y": 2.1629869879617805
+              },
+              {
+                "rotation": 24.070422039230657,
+                "y": 2.3018728158805266
+              },
+              {
+                "rotation": 24.8558202026281,
+                "y": 2.245900271674004
+              },
+              {
+                "rotation": 25.641218366025566,
+                "y": 2.1021314675801177
+              },
+              {
+                "rotation": 26.426616529423033,
+                "y": 2.1455617974730044
+              },
+              {
+                "rotation": 27.2120146928205,
+                "y": 2.2931194103328916
+              }
+            ]
+          },
+          "night": {
+            "margin": -0.08801621901943724,
+            "rotation": 35.67601469282059,
+            "metalness": 0.78,
+            "roughness": 0.22,
+            "emissions": [
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            "daylight": 0,
+            "turn": [
+              {
+                "rotation": 35.67601469282059,
+                "y": 2.234446868247952
+              },
+              {
+                "rotation": 36.461412856218054,
+                "y": 2.0971346977534884
+              },
+              {
+                "rotation": 37.24681101961552,
+                "y": 2.1565792888217703
+              },
+              {
+                "rotation": 38.03220918301299,
+                "y": 2.2990773326053917
+              },
+              {
+                "rotation": 38.817607346410455,
+                "y": 2.2520640962783003
+              },
+              {
+                "rotation": 39.60300550980792,
+                "y": 2.1054646753613833
+              },
+              {
+                "rotation": 40.388403673205396,
+                "y": 2.139688757831467
+              },
+              {
+                "rotation": 41.17380183660286,
+                "y": 2.289273845769354
+              },
+              {
+                "rotation": 41.95920000000033,
+                "y": 2.26809938308894
+              }
+            ]
+          }
+        },
+        "crystals": {
+          "count": 9,
+          "resources": [
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "sphere",
+              "wire": 540
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "cube",
+              "wire": 24
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "pyramid",
+              "wire": 16,
+              "maxNormalDelta": 0.686019699650922
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "diamond",
+              "wire": 24
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "hexagon",
+              "wire": 36,
+              "frontNormals": 6
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "house",
+              "wire": 30
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "tree",
+              "wire": 28
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "smiley",
+              "wire": 60
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "hourglass",
+              "wire": 24
+            }
+          ]
+        },
+        "pictures": {
+          "sign-front": {
+            "camera": [
+              9.5,
+              3.4,
+              -13.299999999999999
+            ],
+            "time": 15.079999999999998
+          },
+          "sign-back": {
+            "camera": [
+              9.5,
+              3.4499999999999997,
+              -21.5
+            ],
+            "time": 15.079999999999998
+          },
+          "sign-oblique": {
+            "camera": [
+              12.5,
+              3.9,
+              -14.249999999999998
+            ],
+            "time": 15.079999999999998
+          },
+          "flower-above": {
+            "camera": [
+              5.95,
+              2.3200000000000003,
+              -7.56
+            ],
+            "time": 16.609999999999996
+          },
+          "flower-side": {
+            "camera": [
+              6.279999999999999,
+              1.045,
+              -7.18
+            ],
+            "time": 16.609999999999996
+          },
+          "flower-below": {
+            "camera": [
+              6.06,
+              0.3700000000000001,
+              -7.1899999999999995
+            ],
+            "time": 16.609999999999996
+          },
+          "butterfly-0": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "butterfly-1": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "butterfly-2": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "butterfly-3": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "crown-warm-front": {
+            "camera": [
+              4.6,
+              2.55,
+              -10.1
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-below": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-above": {
+            "camera": [
+              4.98,
+              4.83,
+              -11.55
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-opposite": {
+            "camera": [
+              4.1,
+              0.95,
+              -14.74
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-turn-0": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-turn-1": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 27.750830782496557
+          },
+          "crown-warm-turn-2": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 28.841661564992997
+          },
+          "crown-warm-turn-3": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 29.932492347489436
+          },
+          "crown-warm-turn-4": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 31.023323129985876
+          },
+          "crown-warm-turn-5": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 32.11415391248232
+          },
+          "crown-warm-turn-6": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 33.204984694978805
+          },
+          "crown-warm-turn-7": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 34.29581547747529
+          },
+          "crown-warm-turn-8": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 35.38664625997177
+          },
+          "crown-night-front": {
+            "camera": [
+              4.6,
+              2.55,
+              -10.1
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-below": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-above": {
+            "camera": [
+              4.98,
+              4.83,
+              -11.55
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-opposite": {
+            "camera": [
+              4.1,
+              0.95,
+              -14.74
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-turn-0": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-turn-1": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 45.177477042468375
+          },
+          "crown-night-turn-2": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 46.26830782496486
+          },
+          "crown-night-turn-3": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 47.35913860746134
+          },
+          "crown-night-turn-4": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 48.44996938995782
+          },
+          "crown-night-turn-5": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 49.540800172454304
+          },
+          "crown-night-turn-6": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 50.631630954950786
+          },
+          "crown-night-turn-7": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 51.72246173744727
+          },
+          "crown-night-turn-8": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 52.81329251994375
+          },
+          "crystal-nine": {
+            "camera": [
+              4.88,
+              2.26,
+              -8.85
+            ],
+            "time": 59.033292519943856
+          },
+          "crystal-sphere": {
+            "camera": [
+              2.0089590624689415,
+              1.2620323006961962,
+              -14.436797689170763
+            ],
+            "time": 59.033292519943856
+          },
+          "crystal-hexagon": {
+            "camera": [
+              4.189796718930311,
+              2.382078692127956,
+              -15.240737465532082
+            ],
+            "time": 59.033292519943856
+          },
+          "crystal-pyramid": {
+            "camera": [
+              7.782013617424688,
+              1.1453656344189087,
+              -12.824144105142027
+            ],
+            "time": 59.033292519943856
+          }
+        }
+      },
+      "after": {
+        "runtime": {
+          "gpu": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A788) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+          "canvas": [
+            1280,
+            720
+          ],
+          "quality": {
+            "name": "high",
+            "pixelRatio": 1,
+            "msaa": 4,
+            "shadowMap": 4096,
+            "shadowSize": 75,
+            "petals": 1
+          }
+        },
+        "signs": [
+          {
+            "text": "A",
+            "width": 98,
+            "height": 110,
+            "gap": 0.0010000000000000009,
+            "backGap": 0.0010000000000000009
+          },
+          {
+            "text": "SKY",
+            "width": 169.640625,
+            "height": 70,
+            "gap": 0.0010000000000000009,
+            "backGap": 0.0010000000000000009
+          },
+          {
+            "text": "LOVE",
+            "width": 169.53515625,
+            "height": 54,
+            "gap": 0.0010000000000000009,
+            "backGap": 0.0010000000000000009
+          },
+          {
+            "text": "WWWW",
+            "width": 167.2666015625,
+            "height": 33,
+            "gap": 0.0010000000000000009,
+            "backGap": 0.0010000000000000009
+          },
+          {
+            "text": "\u685c",
+            "width": 152,
+            "height": 150,
+            "gap": 0.0010000000000000009,
+            "backGap": 0.0010000000000000009
+          },
+          {
+            "text": "\u6a31\u753a\u7ed8\u5883",
+            "width": 168,
+            "height": 42,
+            "gap": 0.0010000000000000009,
+            "backGap": 0.0010000000000000009
+          }
+        ],
+        "flower": {
+          "initial": 0.05,
+          "visible": [
+            72,
+            0,
+            0
+          ],
+          "tested": 216,
+          "ground": 0
+        },
+        "butterfly": {
+          "travel": 0.424508956778184,
+          "wingLayer": 1
+        },
+        "crown": {
+          "warm": {
+            "margin": 0.012007065031028108,
+            "rotation": 20.928829385640913,
+            "metalness": 0.28,
+            "roughness": 0.55,
+            "emissions": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "daylight": 1,
+            "turn": [
+              {
+                "rotation": 20.928829385640913,
+                "y": 2.3075308674677717
+              },
+              {
+                "rotation": 21.71422754903835,
+                "y": 2.2278440610317554
+              },
+              {
+                "rotation": 22.499625712435787,
+                "y": 2.0948982143001667
+              },
+              {
+                "rotation": 23.28502387583322,
+                "y": 2.1629869879617805
+              },
+              {
+                "rotation": 24.070422039230657,
+                "y": 2.3018728158805266
+              },
+              {
+                "rotation": 24.8558202026281,
+                "y": 2.245900271674004
+              },
+              {
+                "rotation": 25.641218366025566,
+                "y": 2.1021314675801177
+              },
+              {
+                "rotation": 26.426616529423033,
+                "y": 2.1455617974730044
+              },
+              {
+                "rotation": 27.2120146928205,
+                "y": 2.2931194103328916
+              }
+            ]
+          },
+          "night": {
+            "margin": 0.012007065031028108,
+            "rotation": 35.67601469282059,
+            "metalness": 0.28,
+            "roughness": 0.55,
+            "emissions": [
+              0.44,
+              0.44,
+              0.44,
+              0.44,
+              0.44
+            ],
+            "daylight": 0,
+            "turn": [
+              {
+                "rotation": 35.67601469282059,
+                "y": 2.234446868247952
+              },
+              {
+                "rotation": 36.461412856218054,
+                "y": 2.0971346977534884
+              },
+              {
+                "rotation": 37.24681101961552,
+                "y": 2.1565792888217703
+              },
+              {
+                "rotation": 38.03220918301299,
+                "y": 2.2990773326053917
+              },
+              {
+                "rotation": 38.817607346410455,
+                "y": 2.2520640962783003
+              },
+              {
+                "rotation": 39.60300550980792,
+                "y": 2.1054646753613833
+              },
+              {
+                "rotation": 40.388403673205396,
+                "y": 2.139688757831467
+              },
+              {
+                "rotation": 41.17380183660286,
+                "y": 2.289273845769354
+              },
+              {
+                "rotation": 41.95920000000033,
+                "y": 2.26809938308894
+              }
+            ]
+          }
+        },
+        "crystals": {
+          "count": 9,
+          "resources": [
+            {
+              "resources": 3,
+              "disposed": 3,
+              "shapeType": "sphere",
+              "wire": 0
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "cube",
+              "wire": 24
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "pyramid",
+              "wire": 16,
+              "maxNormalDelta": 3.480209243413915e-08
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "diamond",
+              "wire": 24
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "hexagon",
+              "wire": 36,
+              "frontNormals": 26
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "house",
+              "wire": 30
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "tree",
+              "wire": 28
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "smiley",
+              "wire": 60
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "hourglass",
+              "wire": 24
+            }
+          ]
+        },
+        "pictures": {
+          "sign-front": {
+            "camera": [
+              9.5,
+              3.4,
+              -13.299999999999999
+            ],
+            "time": 15.079999999999998
+          },
+          "sign-back": {
+            "camera": [
+              9.5,
+              3.4499999999999997,
+              -21.5
+            ],
+            "time": 15.079999999999998
+          },
+          "sign-oblique": {
+            "camera": [
+              12.5,
+              3.9,
+              -14.249999999999998
+            ],
+            "time": 15.079999999999998
+          },
+          "flower-above": {
+            "camera": [
+              5.95,
+              2.3200000000000003,
+              -7.56
+            ],
+            "time": 16.609999999999996
+          },
+          "flower-side": {
+            "camera": [
+              6.279999999999999,
+              1.045,
+              -7.18
+            ],
+            "time": 16.609999999999996
+          },
+          "flower-below": {
+            "camera": [
+              6.06,
+              0.3700000000000001,
+              -7.1899999999999995
+            ],
+            "time": 16.609999999999996
+          },
+          "butterfly-0": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "butterfly-1": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "butterfly-2": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "butterfly-3": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "crown-warm-front": {
+            "camera": [
+              4.6,
+              2.55,
+              -10.1
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-below": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-above": {
+            "camera": [
+              4.98,
+              4.83,
+              -11.55
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-opposite": {
+            "camera": [
+              4.1,
+              0.95,
+              -14.74
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-turn-0": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-turn-1": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 27.750830782496557
+          },
+          "crown-warm-turn-2": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 28.841661564992997
+          },
+          "crown-warm-turn-3": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 29.932492347489436
+          },
+          "crown-warm-turn-4": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 31.023323129985876
+          },
+          "crown-warm-turn-5": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 32.11415391248232
+          },
+          "crown-warm-turn-6": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 33.204984694978805
+          },
+          "crown-warm-turn-7": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 34.29581547747529
+          },
+          "crown-warm-turn-8": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 35.38664625997177
+          },
+          "crown-night-front": {
+            "camera": [
+              4.6,
+              2.55,
+              -10.1
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-below": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-above": {
+            "camera": [
+              4.98,
+              4.83,
+              -11.55
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-opposite": {
+            "camera": [
+              4.1,
+              0.95,
+              -14.74
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-turn-0": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-turn-1": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 45.177477042468375
+          },
+          "crown-night-turn-2": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 46.26830782496486
+          },
+          "crown-night-turn-3": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 47.35913860746134
+          },
+          "crown-night-turn-4": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 48.44996938995782
+          },
+          "crown-night-turn-5": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 49.540800172454304
+          },
+          "crown-night-turn-6": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 50.631630954950786
+          },
+          "crown-night-turn-7": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 51.72246173744727
+          },
+          "crown-night-turn-8": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 52.81329251994375
+          },
+          "crystal-nine": {
+            "camera": [
+              4.88,
+              2.26,
+              -8.85
+            ],
+            "time": 59.033292519943856
+          },
+          "crystal-sphere": {
+            "camera": [
+              2.0089590624689415,
+              1.2620323006961962,
+              -14.436797689170763
+            ],
+            "time": 59.033292519943856
+          },
+          "crystal-hexagon": {
+            "camera": [
+              4.189796718930311,
+              2.382078692127956,
+              -15.240737465532082
+            ],
+            "time": 59.033292519943856
+          },
+          "crystal-pyramid": {
+            "camera": [
+              7.782013617424688,
+              1.1453656344189087,
+              -12.824144105142027
+            ],
+            "time": 59.033292519943856
+          }
+        }
+      }
+    },
+    "low": {
+      "arc_luminance": {
+        "before": {
+          "p90": 228.15359999999998,
+          "above_245": 138,
+          "pixels": 1782
+        },
+        "arc-control": {
+          "p90": 250.16259999999997,
+          "above_245": 288,
+          "pixels": 1782
+        },
+        "after": {
+          "p90": 195.992,
+          "above_245": 0,
+          "pixels": 1782
+        }
+      },
+      "before": {
+        "runtime": {
+          "gpu": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A788) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+          "canvas": [
+            1280,
+            720
+          ],
+          "quality": {
+            "name": "low",
+            "pixelRatio": 1,
+            "msaa": 0,
+            "shadowMap": 2048,
+            "shadowSize": 45,
+            "petals": 0.35
+          }
+        },
+        "signs": [
+          {
+            "text": "A",
+            "width": 98,
+            "height": 110,
+            "gap": 0.0089999985396862,
+            "backGap": 0.0089999985396862
+          },
+          {
+            "text": "SKY",
+            "width": 272.1318359375,
+            "height": 113,
+            "gap": 0.0089999985396862,
+            "backGap": 0.0089999985396862
+          },
+          {
+            "text": "LOVE",
+            "width": 350.81640625,
+            "height": 113,
+            "gap": 0.0089999985396862,
+            "backGap": 0.0089999985396862
+          },
+          {
+            "text": "WWWW",
+            "width": 543.724609375,
+            "height": 110,
+            "gap": 0.0089999985396862,
+            "backGap": 0.0089999985396862
+          },
+          {
+            "text": "\u685c",
+            "width": 152,
+            "height": 150,
+            "gap": 0.0089999985396862,
+            "backGap": 0.0089999985396862
+          },
+          {
+            "text": "\u6a31\u753a\u7ed8\u5883",
+            "width": 614,
+            "height": 151,
+            "gap": 0.0089999985396862,
+            "backGap": 0.0089999985396862
+          }
+        ],
+        "flower": {
+          "initial": 0.05,
+          "visible": [
+            72,
+            0,
+            72
+          ],
+          "tested": 216,
+          "ground": 0
+        },
+        "butterfly": {
+          "travel": 0.424508956778184,
+          "wingLayer": 2
+        },
+        "crown": {
+          "warm": {
+            "margin": -0.08801621901943724,
+            "rotation": 20.928829385640913,
+            "metalness": 0.78,
+            "roughness": 0.22,
+            "emissions": [
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            "daylight": 1,
+            "turn": [
+              {
+                "rotation": 20.928829385640913,
+                "y": 2.3075308674677717
+              },
+              {
+                "rotation": 21.71422754903835,
+                "y": 2.2278440610317554
+              },
+              {
+                "rotation": 22.499625712435787,
+                "y": 2.0948982143001667
+              },
+              {
+                "rotation": 23.28502387583322,
+                "y": 2.1629869879617805
+              },
+              {
+                "rotation": 24.070422039230657,
+                "y": 2.3018728158805266
+              },
+              {
+                "rotation": 24.8558202026281,
+                "y": 2.245900271674004
+              },
+              {
+                "rotation": 25.641218366025566,
+                "y": 2.1021314675801177
+              },
+              {
+                "rotation": 26.426616529423033,
+                "y": 2.1455617974730044
+              },
+              {
+                "rotation": 27.2120146928205,
+                "y": 2.2931194103328916
+              }
+            ]
+          },
+          "night": {
+            "margin": -0.08801621901943724,
+            "rotation": 35.67601469282059,
+            "metalness": 0.78,
+            "roughness": 0.22,
+            "emissions": [
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            "daylight": 0,
+            "turn": [
+              {
+                "rotation": 35.67601469282059,
+                "y": 2.234446868247952
+              },
+              {
+                "rotation": 36.461412856218054,
+                "y": 2.0971346977534884
+              },
+              {
+                "rotation": 37.24681101961552,
+                "y": 2.1565792888217703
+              },
+              {
+                "rotation": 38.03220918301299,
+                "y": 2.2990773326053917
+              },
+              {
+                "rotation": 38.817607346410455,
+                "y": 2.2520640962783003
+              },
+              {
+                "rotation": 39.60300550980792,
+                "y": 2.1054646753613833
+              },
+              {
+                "rotation": 40.388403673205396,
+                "y": 2.139688757831467
+              },
+              {
+                "rotation": 41.17380183660286,
+                "y": 2.289273845769354
+              },
+              {
+                "rotation": 41.95920000000033,
+                "y": 2.26809938308894
+              }
+            ]
+          }
+        },
+        "crystals": {
+          "count": 9,
+          "resources": [
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "sphere",
+              "wire": 540
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "cube",
+              "wire": 24
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "pyramid",
+              "wire": 16,
+              "maxNormalDelta": 0.686019699650922
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "diamond",
+              "wire": 24
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "hexagon",
+              "wire": 36,
+              "frontNormals": 6
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "house",
+              "wire": 30
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "tree",
+              "wire": 28
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "smiley",
+              "wire": 60
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "hourglass",
+              "wire": 24
+            }
+          ]
+        },
+        "pictures": {
+          "sign-front": {
+            "camera": [
+              9.5,
+              3.4,
+              -13.299999999999999
+            ],
+            "time": 15.079999999999998
+          },
+          "sign-back": {
+            "camera": [
+              9.5,
+              3.4499999999999997,
+              -21.5
+            ],
+            "time": 15.079999999999998
+          },
+          "sign-oblique": {
+            "camera": [
+              12.5,
+              3.9,
+              -14.249999999999998
+            ],
+            "time": 15.079999999999998
+          },
+          "flower-above": {
+            "camera": [
+              5.95,
+              2.3200000000000003,
+              -7.56
+            ],
+            "time": 16.609999999999996
+          },
+          "flower-side": {
+            "camera": [
+              6.279999999999999,
+              1.045,
+              -7.18
+            ],
+            "time": 16.609999999999996
+          },
+          "flower-below": {
+            "camera": [
+              6.06,
+              0.3700000000000001,
+              -7.1899999999999995
+            ],
+            "time": 16.609999999999996
+          },
+          "butterfly-0": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "butterfly-1": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "butterfly-2": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "butterfly-3": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "crown-warm-front": {
+            "camera": [
+              4.6,
+              2.55,
+              -10.1
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-below": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-above": {
+            "camera": [
+              4.98,
+              4.83,
+              -11.55
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-opposite": {
+            "camera": [
+              4.1,
+              0.95,
+              -14.74
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-turn-0": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-turn-1": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 27.750830782496557
+          },
+          "crown-warm-turn-2": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 28.841661564992997
+          },
+          "crown-warm-turn-3": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 29.932492347489436
+          },
+          "crown-warm-turn-4": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 31.023323129985876
+          },
+          "crown-warm-turn-5": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 32.11415391248232
+          },
+          "crown-warm-turn-6": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 33.204984694978805
+          },
+          "crown-warm-turn-7": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 34.29581547747529
+          },
+          "crown-warm-turn-8": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 35.38664625997177
+          },
+          "crown-night-front": {
+            "camera": [
+              4.6,
+              2.55,
+              -10.1
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-below": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-above": {
+            "camera": [
+              4.98,
+              4.83,
+              -11.55
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-opposite": {
+            "camera": [
+              4.1,
+              0.95,
+              -14.74
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-turn-0": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-turn-1": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 45.177477042468375
+          },
+          "crown-night-turn-2": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 46.26830782496486
+          },
+          "crown-night-turn-3": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 47.35913860746134
+          },
+          "crown-night-turn-4": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 48.44996938995782
+          },
+          "crown-night-turn-5": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 49.540800172454304
+          },
+          "crown-night-turn-6": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 50.631630954950786
+          },
+          "crown-night-turn-7": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 51.72246173744727
+          },
+          "crown-night-turn-8": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 52.81329251994375
+          },
+          "crystal-nine": {
+            "camera": [
+              4.88,
+              2.26,
+              -8.85
+            ],
+            "time": 59.033292519943856
+          },
+          "crystal-sphere": {
+            "camera": [
+              2.0089590624689415,
+              1.2620323006961962,
+              -14.436797689170763
+            ],
+            "time": 59.033292519943856
+          },
+          "crystal-hexagon": {
+            "camera": [
+              4.189796718930311,
+              2.382078692127956,
+              -15.240737465532082
+            ],
+            "time": 59.033292519943856
+          },
+          "crystal-pyramid": {
+            "camera": [
+              7.782013617424688,
+              1.1453656344189087,
+              -12.824144105142027
+            ],
+            "time": 59.033292519943856
+          }
+        }
+      },
+      "after": {
+        "runtime": {
+          "gpu": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000A788) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+          "canvas": [
+            1280,
+            720
+          ],
+          "quality": {
+            "name": "low",
+            "pixelRatio": 1,
+            "msaa": 0,
+            "shadowMap": 2048,
+            "shadowSize": 45,
+            "petals": 0.35
+          }
+        },
+        "signs": [
+          {
+            "text": "A",
+            "width": 98,
+            "height": 110,
+            "gap": 0.0010000000000000009,
+            "backGap": 0.0010000000000000009
+          },
+          {
+            "text": "SKY",
+            "width": 169.640625,
+            "height": 70,
+            "gap": 0.0010000000000000009,
+            "backGap": 0.0010000000000000009
+          },
+          {
+            "text": "LOVE",
+            "width": 169.53515625,
+            "height": 54,
+            "gap": 0.0010000000000000009,
+            "backGap": 0.0010000000000000009
+          },
+          {
+            "text": "WWWW",
+            "width": 167.2666015625,
+            "height": 33,
+            "gap": 0.0010000000000000009,
+            "backGap": 0.0010000000000000009
+          },
+          {
+            "text": "\u685c",
+            "width": 152,
+            "height": 150,
+            "gap": 0.0010000000000000009,
+            "backGap": 0.0010000000000000009
+          },
+          {
+            "text": "\u6a31\u753a\u7ed8\u5883",
+            "width": 168,
+            "height": 42,
+            "gap": 0.0010000000000000009,
+            "backGap": 0.0010000000000000009
+          }
+        ],
+        "flower": {
+          "initial": 0.05,
+          "visible": [
+            72,
+            0,
+            0
+          ],
+          "tested": 216,
+          "ground": 0
+        },
+        "butterfly": {
+          "travel": 0.424508956778184,
+          "wingLayer": 1
+        },
+        "crown": {
+          "warm": {
+            "margin": 0.012007065031028108,
+            "rotation": 20.928829385640913,
+            "metalness": 0.28,
+            "roughness": 0.55,
+            "emissions": [
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "daylight": 1,
+            "turn": [
+              {
+                "rotation": 20.928829385640913,
+                "y": 2.3075308674677717
+              },
+              {
+                "rotation": 21.71422754903835,
+                "y": 2.2278440610317554
+              },
+              {
+                "rotation": 22.499625712435787,
+                "y": 2.0948982143001667
+              },
+              {
+                "rotation": 23.28502387583322,
+                "y": 2.1629869879617805
+              },
+              {
+                "rotation": 24.070422039230657,
+                "y": 2.3018728158805266
+              },
+              {
+                "rotation": 24.8558202026281,
+                "y": 2.245900271674004
+              },
+              {
+                "rotation": 25.641218366025566,
+                "y": 2.1021314675801177
+              },
+              {
+                "rotation": 26.426616529423033,
+                "y": 2.1455617974730044
+              },
+              {
+                "rotation": 27.2120146928205,
+                "y": 2.2931194103328916
+              }
+            ]
+          },
+          "night": {
+            "margin": 0.012007065031028108,
+            "rotation": 35.67601469282059,
+            "metalness": 0.28,
+            "roughness": 0.55,
+            "emissions": [
+              0.44,
+              0.44,
+              0.44,
+              0.44,
+              0.44
+            ],
+            "daylight": 0,
+            "turn": [
+              {
+                "rotation": 35.67601469282059,
+                "y": 2.234446868247952
+              },
+              {
+                "rotation": 36.461412856218054,
+                "y": 2.0971346977534884
+              },
+              {
+                "rotation": 37.24681101961552,
+                "y": 2.1565792888217703
+              },
+              {
+                "rotation": 38.03220918301299,
+                "y": 2.2990773326053917
+              },
+              {
+                "rotation": 38.817607346410455,
+                "y": 2.2520640962783003
+              },
+              {
+                "rotation": 39.60300550980792,
+                "y": 2.1054646753613833
+              },
+              {
+                "rotation": 40.388403673205396,
+                "y": 2.139688757831467
+              },
+              {
+                "rotation": 41.17380183660286,
+                "y": 2.289273845769354
+              },
+              {
+                "rotation": 41.95920000000033,
+                "y": 2.26809938308894
+              }
+            ]
+          }
+        },
+        "crystals": {
+          "count": 9,
+          "resources": [
+            {
+              "resources": 3,
+              "disposed": 3,
+              "shapeType": "sphere",
+              "wire": 0
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "cube",
+              "wire": 24
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "pyramid",
+              "wire": 16,
+              "maxNormalDelta": 3.480209243413915e-08
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "diamond",
+              "wire": 24
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "hexagon",
+              "wire": 36,
+              "frontNormals": 26
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "house",
+              "wire": 30
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "tree",
+              "wire": 28
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "smiley",
+              "wire": 60
+            },
+            {
+              "resources": 5,
+              "disposed": 5,
+              "shapeType": "hourglass",
+              "wire": 24
+            }
+          ]
+        },
+        "pictures": {
+          "sign-front": {
+            "camera": [
+              9.5,
+              3.4,
+              -13.299999999999999
+            ],
+            "time": 15.079999999999998
+          },
+          "sign-back": {
+            "camera": [
+              9.5,
+              3.4499999999999997,
+              -21.5
+            ],
+            "time": 15.079999999999998
+          },
+          "sign-oblique": {
+            "camera": [
+              12.5,
+              3.9,
+              -14.249999999999998
+            ],
+            "time": 15.079999999999998
+          },
+          "flower-above": {
+            "camera": [
+              5.95,
+              2.3200000000000003,
+              -7.56
+            ],
+            "time": 16.609999999999996
+          },
+          "flower-side": {
+            "camera": [
+              6.279999999999999,
+              1.045,
+              -7.18
+            ],
+            "time": 16.609999999999996
+          },
+          "flower-below": {
+            "camera": [
+              6.06,
+              0.3700000000000001,
+              -7.1899999999999995
+            ],
+            "time": 16.609999999999996
+          },
+          "butterfly-0": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "butterfly-1": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "butterfly-2": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "butterfly-3": {
+            "camera": [
+              5.8,
+              5,
+              -7.909999999999999
+            ],
+            "time": 17.959999999999994
+          },
+          "crown-warm-front": {
+            "camera": [
+              4.6,
+              2.55,
+              -10.1
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-below": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-above": {
+            "camera": [
+              4.98,
+              4.83,
+              -11.55
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-opposite": {
+            "camera": [
+              4.1,
+              0.95,
+              -14.74
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-turn-0": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 26.660000000000117
+          },
+          "crown-warm-turn-1": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 27.750830782496557
+          },
+          "crown-warm-turn-2": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 28.841661564992997
+          },
+          "crown-warm-turn-3": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 29.932492347489436
+          },
+          "crown-warm-turn-4": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 31.023323129985876
+          },
+          "crown-warm-turn-5": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 32.11415391248232
+          },
+          "crown-warm-turn-6": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 33.204984694978805
+          },
+          "crown-warm-turn-7": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 34.29581547747529
+          },
+          "crown-warm-turn-8": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 35.38664625997177
+          },
+          "crown-night-front": {
+            "camera": [
+              4.6,
+              2.55,
+              -10.1
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-below": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-above": {
+            "camera": [
+              4.98,
+              4.83,
+              -11.55
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-opposite": {
+            "camera": [
+              4.1,
+              0.95,
+              -14.74
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-turn-0": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 44.08664625997189
+          },
+          "crown-night-turn-1": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 45.177477042468375
+          },
+          "crown-night-turn-2": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 46.26830782496486
+          },
+          "crown-night-turn-3": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 47.35913860746134
+          },
+          "crown-night-turn-4": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 48.44996938995782
+          },
+          "crown-night-turn-5": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 49.540800172454304
+          },
+          "crown-night-turn-6": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 50.631630954950786
+          },
+          "crown-night-turn-7": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 51.72246173744727
+          },
+          "crown-night-turn-8": {
+            "camera": [
+              5.15,
+              0.88,
+              -10.47
+            ],
+            "time": 52.81329251994375
+          },
+          "crystal-nine": {
+            "camera": [
+              4.88,
+              2.26,
+              -8.85
+            ],
+            "time": 59.033292519943856
+          },
+          "crystal-sphere": {
+            "camera": [
+              2.0089590624689415,
+              1.2620323006961962,
+              -14.436797689170763
+            ],
+            "time": 59.033292519943856
+          },
+          "crystal-hexagon": {
+            "camera": [
+              4.189796718930311,
+              2.382078692127956,
+              -15.240737465532082
+            ],
+            "time": 59.033292519943856
+          },
+          "crystal-pyramid": {
+            "camera": [
+              7.782013617424688,
+              1.1453656344189087,
+              -12.824144105142027
+            ],
+            "time": 59.033292519943856
+          }
+        }
+      }
+    }
+  },
+  "grabs": {
+    "high": {
+      "runs": [
+        {
+          "kind": "sign",
+          "id": 1,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "flower",
+          "id": 2,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "crown",
+          "id": 3,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "reset button"
+        },
+        {
+          "kind": "sphere",
+          "id": 4,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "cube",
+          "id": 5,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "pyramid",
+          "id": 6,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "diamond",
+          "id": 7,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "hexagon",
+          "id": 8,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "house",
+          "id": 9,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "tree",
+          "id": 10,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "smiley",
+          "id": 11,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "hourglass",
+          "id": 12,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "heart",
+          "id": 13,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "cloud",
+          "id": 14,
+          "moved": 0.7912797407904333,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "umbrella",
+          "id": 15,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        }
+      ],
+      "trackingLoss": true,
+      "butterfly": "flying effect, cleared with Delete",
+      "packets": 635
+    },
+    "low": {
+      "runs": [
+        {
+          "kind": "sign",
+          "id": 1,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "flower",
+          "id": 2,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "crown",
+          "id": 3,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "reset button"
+        },
+        {
+          "kind": "sphere",
+          "id": 4,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "cube",
+          "id": 5,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "pyramid",
+          "id": 6,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "diamond",
+          "id": 7,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "hexagon",
+          "id": 8,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "house",
+          "id": 9,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "tree",
+          "id": 10,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "smiley",
+          "id": 11,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "hourglass",
+          "id": 12,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "heart",
+          "id": 13,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "cloud",
+          "id": 14,
+          "moved": 0.7912797407904333,
+          "release": true,
+          "clear": "Delete"
+        },
+        {
+          "kind": "umbrella",
+          "id": 15,
+          "moved": 0.7876055367175063,
+          "release": true,
+          "clear": "Delete"
+        }
+      ],
+      "trackingLoss": true,
+      "butterfly": "flying effect, cleared with Delete",
+      "packets": 635
+    }
+  }
+}

@@ -1,7 +1,8 @@
 // Render pipeline: normal/depth pre-pass -> MSAA HDR colour pass -> bloom -> composite
 // (colour-aware anime outlines, soft glow, grading, light leak, vignette, sRGB).
 import * as THREE from 'three';
-import { LAYER_NO_OUTLINE } from './materials.js';
+
+export const CRYSTAL_FACE_LAYER = 2;
 
 const FS_VERT = /* glsl */`varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
@@ -17,6 +18,10 @@ export function createRenderPipeline(renderer, quality) {
   const HF = THREE.HalfFloatType;
   const rtColor = new THREE.WebGLRenderTarget(4, 4, { type: HF, samples: quality.msaa ?? 4 });
   const rtND = new THREE.WebGLRenderTarget(4, 4, { type: HF, samples: 0, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  const rtCrystal = new THREE.WebGLRenderTarget(4, 4, {
+    format: THREE.RedFormat, type: HF, depthBuffer: false,
+    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+  });
   const rtB1 = new THREE.WebGLRenderTarget(4, 4, { type: HF });
   const rtB2 = new THREE.WebGLRenderTarget(4, 4, { type: HF });
   const rtB3 = new THREE.WebGLRenderTarget(4, 4, { type: HF });
@@ -83,6 +88,7 @@ export function createRenderPipeline(renderer, quality) {
   const compMat = new THREE.ShaderMaterial({
     uniforms: {
       tColor: { value: rtColor.texture }, tND: { value: rtND.texture }, tBloom: { value: rtB2.texture }, tBloom2: { value: rtB4.texture },
+      tCrystal: { value: rtCrystal.texture }, uHasCrystal: { value: false },
       uRes: { value: new THREE.Vector2(1, 1) }, uFar: { value: 2000 }, uPx: { value: 1.0 },
       uOutline: { value: 1.0 }, uLine: { value: new THREE.Color('#2e2740') },
       uBloom: { value: 0.32 }, uGlow: { value: 0.14 }, uExposure: { value: 1.0 },
@@ -92,6 +98,7 @@ export function createRenderPipeline(renderer, quality) {
     vertexShader: FS_VERT,
     fragmentShader: /* glsl */`
       uniform sampler2D tColor, tND, tBloom, tBloom2; uniform vec2 uRes; uniform float uFar, uPx, uOutline, uBloom, uGlow, uExposure, uLeak, uTime, uVignette;
+      uniform sampler2D tCrystal; uniform bool uHasCrystal;
       uniform float uDaylight; uniform vec3 uLine; uniform vec3 uSunScreen; varying vec2 vUv;
       vec4 nd(vec2 uv){ return texture2D(tND, uv); }
       float lum(vec3 c){ return dot(c, vec3(0.2126,0.7152,0.0722)); }
@@ -122,6 +129,7 @@ export function createRenderPipeline(renderer, quality) {
         float dNear = min(d0, dmin);
         float fade = 1.0 - smoothstep(35.0, 190.0, dNear);
         float edge = max(dEdge, nEdge * 0.85) * fade * uOutline;
+        if (uHasCrystal && edge > 0.0) edge *= texture2D(tCrystal, vUv).r;
         // colour-aware line: darken & cool the underlying colour rather than paint black
         vec3 lineCol = mix(col * vec3(0.42, 0.38, 0.5), uLine, 0.35);
         col = mix(col, lineCol, edge * 0.82);
@@ -154,10 +162,49 @@ export function createRenderPipeline(renderer, quality) {
     depthTest: false, depthWrite: false,
   });
 
+  const crystalMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tND: compMat.uniforms.tND, uFar: compMat.uniforms.uFar,
+      uRes: compMat.uniforms.uRes, uPx: compMat.uniforms.uPx, uOpacity: { value: 0 },
+    },
+    vertexShader: /* glsl */`
+      varying float vDepth;
+      void main(){
+        vec4 view = modelViewMatrix * vec4(position, 1.0);
+        vDepth = -view.z;
+        gl_Position = projectionMatrix * view;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform sampler2D tND;
+      uniform vec2 uRes;
+      uniform float uFar, uPx, uOpacity;
+      varying float vDepth;
+      void main(){
+        vec2 uv = gl_FragCoord.xy / uRes;
+        vec2 px = uPx / uRes;
+        // Use the outline's nearest contributor, including the foreground side of a silhouette.
+        float d = texture2D(tND, uv).a;
+        d = min(d, texture2D(tND, uv - vec2(px.x, 0.0)).a);
+        d = min(d, texture2D(tND, uv + vec2(px.x, 0.0)).a);
+        d = min(d, texture2D(tND, uv - vec2(0.0, px.y)).a);
+        d = min(d, texture2D(tND, uv + vec2(0.0, px.y)).a);
+        float bias = max(0.002, vDepth * 0.0005); // rtND stores half-float depth.
+        if (vDepth + bias >= d * uFar) discard;
+        gl_FragColor = vec4(0.0, 0.0, 0.0, uOpacity);
+      }`,
+    // One front surface per convex crystal. Black alpha blending multiplies (1 - opacity).
+    side: THREE.FrontSide, transparent: true, depthTest: false, depthWrite: false,
+  });
+  const crystalScene = new THREE.Scene();
+  crystalScene.background = new THREE.Color(0xffffff);
+  const crystalProxies = new WeakMap();
+  const crystalFrustum = new THREE.Frustum();
+  const viewProjection = new THREE.Matrix4();
+
   function setSize(w, h, pr) {
     const W = Math.max(4, Math.floor(w * pr)), H = Math.max(4, Math.floor(h * pr));
     size.set(W, H);
-    rtColor.setSize(W, H); rtND.setSize(W, H);
+    rtColor.setSize(W, H); rtND.setSize(W, H); rtCrystal.setSize(W, H);
     const bw = Math.max(4, W >> 2), bh = Math.max(4, H >> 2);
     rtB1.setSize(bw, bh); rtB2.setSize(bw, bh);
     rtB3.setSize(Math.max(4, W >> 4), Math.max(4, H >> 4)); rtB4.setSize(Math.max(4, W >> 4), Math.max(4, H >> 4));
@@ -166,6 +213,42 @@ export function createRenderPipeline(renderer, quality) {
   }
 
   function pass(mat, target) { quad.material = mat; renderer.setRenderTarget(target); renderer.render(qScene, qCam); }
+
+  function renderCrystalTransmission(scene, camera) {
+    crystalFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    scene.traverseVisible((face) => {
+      const mat = face.material;
+      if (!face.isMesh || !face.layers.isEnabled(CRYSTAL_FACE_LAYER) || !mat?.visible || !mat.transparent || mat.opacity <= 0) return;
+      if (face.frustumCulled && !crystalFrustum.intersectsObject(face)) return;
+      let proxy = crystalProxies.get(face);
+      if (!proxy) {
+        proxy = new THREE.Mesh(face.geometry, crystalMat);
+        proxy.layers.set(CRYSTAL_FACE_LAYER);
+        proxy.matrixAutoUpdate = false;
+        proxy.frustumCulled = false;
+        proxy.onBeforeRender = () => {
+          crystalMat.uniforms.uOpacity.value = face.material.opacity;
+          crystalMat.uniformsNeedUpdate = true;
+        };
+        crystalProxies.set(face, proxy);
+      }
+      proxy.geometry = face.geometry;
+      proxy.matrix.copy(face.matrixWorld);
+      crystalScene.add(proxy);
+    });
+    if (!crystalScene.children.length) return false;
+
+    const layers = camera.layers.mask;
+    try {
+      camera.layers.set(CRYSTAL_FACE_LAYER);
+      renderer.setRenderTarget(rtCrystal);
+      renderer.render(crystalScene, camera);
+    } finally {
+      camera.layers.mask = layers;
+      crystalScene.clear();
+    }
+    return true;
+  }
 
   const _v = new THREE.Vector3();
   const clearND = new THREE.Color(0.5, 0.5, 1.0);
@@ -182,6 +265,7 @@ export function createRenderPipeline(renderer, quality) {
     renderer.clear();
     renderer.render(scene, camera);
     scene.overrideMaterial = null; scene.background = bg; scene.fog = fog;
+    compMat.uniforms.uHasCrystal.value = renderCrystalTransmission(scene, camera);
     // 2. colour pass — all layers
     camera.layers.enableAll();
     renderer.shadowMap.needsUpdate = refreshShadow;

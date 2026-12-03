@@ -8,13 +8,18 @@ const canopyY=r=>UMBRELLA.rise*(1-(r/UMBRELLA.radius)**2);
 export function makeUmbrella(position,scale,yaw){
   const root=new T.Group(),geo=new T.BufferGeometry();
   root.position.copy(position);root.rotation.y=yaw;root.scale.setScalar(scale);
-  const layers=8,sectors=8,slices=5,positions=[],indices=[];
+  const layers=8,sectors=8,slices=5,positions=[],normals=[],indices=[];
   const radius=(r,t)=>r*(1-.035*Math.sin(t*sectors/2)**2);
+  const slope=2*UMBRELLA.rise/UMBRELLA.radius**2,normal=vec();
   for(let j=0;j<=layers;j++){
     const r=j/layers*UMBRELLA.radius;
     for(let i=0;i<=sectors*slices;i++){
       const a=i/(sectors*slices)*tau,rr=radius(r,a);
-      positions.push(Math.sin(a)*rr,canopyY(rr),Math.cos(a)*rr);
+      const x=Math.sin(a)*rr,z=Math.cos(a)*rr;
+      positions.push(x,canopyY(rr),z);
+      // The paraboloid gives matching normals at the repeated apex and seam vertices.
+      normal.set(slope*x,1,slope*z).normalize();
+      normals.push(normal.x,normal.y,normal.z);
     }
   }
   const stride=sectors*slices+1;
@@ -22,41 +27,93 @@ export function makeUmbrella(position,scale,yaw){
     const start=indices.length;
     for(let j=0;j<layers;j++)for(let i=s*slices;i<(s+1)*slices;i++){
       const a=j*stride+i,b=a+stride;
-      indices.push(a,b,b+1,a,b+1,a+1);
+      indices.push(a,b,b+1);
+      if(j>0)indices.push(a,b+1,a+1);
     }
     geo.addGroup(start,indices.length-start,s%2);
   }
-  geo.setIndex(indices);geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));geo.computeVertexNormals();
-  const fabric=['#ba5266','#d86d78'].map(color=>new T.MeshStandardMaterial({color,roughness:.82,side:T.DoubleSide}));
+  geo.setIndex(indices);
+  geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geo.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+  const fabric=['#ba5266','#d86d78'].map(color=>{
+    const mat=new T.MeshStandardMaterial({color,roughness:.82,side:T.DoubleSide});
+    mat.customProgramCacheKey=()=>'umbrella-canopy';
+    mat.onBeforeCompile=shader=>{
+      shader.fragmentShader=shader.fragmentShader.replace(
+        '#include <lights_fragment_begin>',
+        T.ShaderChunk.lights_fragment_begin.replace(
+          'getDirectionalLightInfo( directionalLight, directLight );',
+          'getDirectionalLightInfo( directionalLight, directLight );\nif(!gl_FrontFacing){directLight.color=vec3(0.0);directLight.visible=false;}'
+        )
+      );
+    };
+    return mat;
+  });
   const rim=new T.MeshStandardMaterial({color:'#f0aa9d',roughness:.76});
   const metal=new T.MeshStandardMaterial({color:'#a99b93',roughness:.42,metalness:.47});
   const handle=new T.MeshStandardMaterial({color:'#604750',roughness:.74});
-  const canopy=new T.Mesh(geo,fabric);canopy.castShadow=false;canopy.receiveShadow=true;
+  const canopy=new T.Mesh(geo,fabric);canopy.castShadow=true;canopy.receiveShadow=true;
   root.add(canopy);
-  function tube(coords,r,mat,seg){
-    const mesh=new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(coords),seg,r,5,false),mat);
+  function capTube(tubeGeo){
+    const {path,tubularSegments:seg,radialSegments:rad}=tubeGeo.parameters;
+    const pos=tubeGeo.attributes.position,norm=tubeGeo.attributes.normal,uv=tubeGeo.attributes.uv;
+    const nextPos=[...pos.array],nextNorm=[...norm.array],nextUv=[...uv.array],nextIdx=[...tubeGeo.index.array];
+    const ringStride=rad+1,addCap=(ring,center,outNormal,flip)=>{
+      const cIdx=nextPos.length/3;
+      nextPos.push(center.x,center.y,center.z);
+      nextNorm.push(outNormal.x,outNormal.y,outNormal.z);
+      nextUv.push(.5,.5);
+      const base=nextPos.length/3;
+      for(let j=0;j<rad;j++){
+        const src=ring*ringStride+j,ang=j/rad*tau;
+        nextPos.push(pos.getX(src),pos.getY(src),pos.getZ(src));
+        nextNorm.push(outNormal.x,outNormal.y,outNormal.z);
+        nextUv.push(.5+.5*Math.cos(ang),.5+.5*Math.sin(ang));
+      }
+      for(let j=0;j<rad;j++){
+        const next=(j+1)%rad;
+        if(flip)nextIdx.push(cIdx,base+next,base+j);
+        else nextIdx.push(cIdx,base+j,base+next);
+      }
+    };
+    addCap(0,path.getPointAt(0),tubeGeo.tangents[0].clone().negate().normalize(),false);
+    addCap(seg,path.getPointAt(1),tubeGeo.tangents[seg].clone().normalize(),true);
+    tubeGeo.setIndex(nextIdx);
+    tubeGeo.setAttribute('position',new T.Float32BufferAttribute(nextPos,3));
+    tubeGeo.setAttribute('normal',new T.Float32BufferAttribute(nextNorm,3));
+    tubeGeo.setAttribute('uv',new T.Float32BufferAttribute(nextUv,2));
+    return tubeGeo;
+  }
+  function tube(coords,r,mat,seg,closed=false,radial=6){
+    const curve=new T.CatmullRomCurve3(coords,closed);
+    const tubeGeo=new T.TubeGeometry(curve,seg,r,radial,closed);
+    if(!closed)capTube(tubeGeo);
+    const mesh=new T.Mesh(tubeGeo,mat);
     root.add(mesh);return mesh;
   }
   const outline=[];
-  for(let i=0;i<=sectors*slices;i++){
+  for(let i=0;i<sectors*slices;i++){
     const a=i/(sectors*slices)*tau,r=radius(UMBRELLA.radius,a);
     outline.push(vec(Math.sin(a)*r,canopyY(r),Math.cos(a)*r));
   }
-  tube(outline,.020,rim,40);
+  const rimMesh=tube(outline,.020,rim,sectors*slices,true,8);
+  rimMesh.castShadow=true;rimMesh.receiveShadow=true;
+  const ribMaxR=UMBRELLA.radius-.015;
   for(let s=0;s<sectors;s++){
     const a=s/sectors*tau,points=[];
     for(let j=0;j<=5;j++){
-      const r=j/5*UMBRELLA.radius;
-      points.push(vec(Math.sin(a)*r,canopyY(r)-.018,Math.cos(a)*r));
+      const r=j/5*ribMaxR;
+      points.push(vec(Math.sin(a)*r,canopyY(r)-.020,Math.cos(a)*r));
     }
-    tube(points,.014,metal,7);
-    tube([vec(0,.02,0),points[3]],.008,metal,2);
+    const rib=tube(points,.014,metal,7,false,6);rib.receiveShadow=true;
+    const strut=tube([vec(0,.02,0),points[3]],.008,metal,2,false,6);strut.receiveShadow=true;
   }
   const shaft=new T.Mesh(new T.CylinderGeometry(.024,.024,1.31,10),metal);
-  shaft.position.y=-.193;root.add(shaft);
+  shaft.position.y=-.193;shaft.castShadow=true;shaft.receiveShadow=true;root.add(shaft);
   const button=new T.Mesh(new T.SphereGeometry(.068,9,6),rim);
-  button.position.y=.441;root.add(button);
-  tube([vec(0,-.68,0),vec(0,-.88,0),vec(.08,-.988,0),vec(.21,-.965,0),vec(.25,-.857,0)],.038,handle,16);
+  button.position.y=.441;button.castShadow=true;button.receiveShadow=true;root.add(button);
+  const handleMesh=tube([vec(0,-.68,0),vec(0,-.88,0),vec(.08,-.988,0),vec(.21,-.965,0),vec(.25,-.857,0)],.038,handle,16,false,10);
+  handleMesh.castShadow=true;handleMesh.receiveShadow=true;
   return {root,scale,dispose(){
     root.traverse(o=>o.geometry?.dispose());
     [...fabric,rim,metal,handle].forEach(m=>m.dispose());

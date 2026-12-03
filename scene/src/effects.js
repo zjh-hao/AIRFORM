@@ -63,11 +63,17 @@ function sunModel(glowMap) {
     for(let i=0;i<500;i++){
       const x=r()*w,y=r()*h,d=1+r()*8;
       c.fillStyle=['#ffe69885','#ffebc17c','#f5a24e9c','#ffd05aa4'][i%4];
-      c.beginPath();c.ellipse(x,y,d*1.5,d,.16,0,Math.PI*2);c.fill();
+      const margin=d*1.6+1;
+      for(const ox of [-w,0,w]){
+        const cx=x+ox;
+        if(cx+margin<0||cx-margin>w)continue;
+        c.beginPath();c.ellipse(cx,y,d*1.5,d,.16,0,Math.PI*2);c.fill();
+      }
     }
   });
+  surface.wrapS=T.RepeatWrapping;
+  surface.wrapT=T.ClampToEdgeWrapping;
   const disc=new T.Mesh(new T.SphereGeometry(2.62,24,16),basic('#fff4d9',{map:surface,toneMapped:false,fog:false}));
-  rotation.add(disc);
   const points=[];
   for(let i=0;i<18;i++){
     const a=i*Math.PI*2/18,r=i%2?3.43:4.08,t=i%2?.075:.102;
@@ -82,23 +88,48 @@ function sunModel(glowMap) {
   const positions=new Float32Array(126);
   const sparks=new T.Points(new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(positions,3)),sparksMat);
   sparks.frustumCulled=false;
-  root.add(glow,rotation,sparks);
-  return {root,rotation,sparks,positions};
+  root.add(glow,disc,rotation,sparks);
+  return {root,disc,rotation,sparks,positions};
 }
 
 function moonModel(glowMap){
   const m=texture(768,384,(c,w,h)=>{
-    const grad=c.createLinearGradient(0,0,w,h);
-    grad.addColorStop(0,'#d5dae4');grad.addColorStop(.29,'#fef3dd');grad.addColorStop(.55,'#dddce7');grad.addColorStop(1,'#838da9');
-    c.fillStyle=grad;c.fillRect(0,0,w,h);
+    const stops=[[0,213,218,228],[.29,254,243,221],[.55,221,220,231],[1,131,141,169]];
+    const img=c.createImageData(w,h),data=img.data;
+    for(let y=0;y<h;y++){
+      const v=(y+.5)/h;
+      for(let x=0;x<w;x++){
+        const u=(x+.5)/w;
+        const t=T.MathUtils.clamp(.52*(.5-.5*Math.cos(u*Math.PI*2+.45))+.48*v,0,1);
+        let s0=stops[0],s1=stops[stops.length-1];
+        for(let k=1;k<stops.length;k++){
+          if(t<=stops[k][0]){s0=stops[k-1];s1=stops[k];break;}
+        }
+        const f=(t-s0[0])/Math.max(1e-6,s1[0]-s0[0]);
+        const idx=(y*w+x)*4;
+        data[idx]=s0[1]+(s1[1]-s0[1])*f;
+        data[idx+1]=s0[2]+(s1[2]-s0[2])*f;
+        data[idx+2]=s0[3]+(s1[3]-s0[3])*f;
+        data[idx+3]=255;
+      }
+    }
+    c.putImageData(img,0,0);
     const random=rng(224);
     for(let i=0;i<160;i++){
-      const x=random()*w,y=random()*h,rad=random()**2*31+2;
-      c.fillStyle=i%4?'#6e789c45':'#a297a653';
-      c.beginPath();c.ellipse(x,y,rad*1.6,rad,random(),0,Math.PI*2);c.fill();
-      c.strokeStyle='#f2dfbc82';c.lineWidth=1.3;c.beginPath();c.ellipse(x+1,y+1,rad*1.6,rad,0,0,2.1);c.stroke();
+      const x=random()*w,y=random()*h,rad=random()**2*31+2,rot=random();
+      const fill=i%4?'#6e789c45':'#a297a653',margin=rad*1.6+4;
+      for(const ox of [-w,0,w]){
+        const cx=x+ox;
+        if(cx+margin<0||cx-margin>w)continue;
+        c.fillStyle=fill;
+        c.beginPath();c.ellipse(cx,y,rad*1.6,rad,rot,0,Math.PI*2);c.fill();
+        c.strokeStyle='#f2dfbc82';c.lineWidth=1.3;
+        c.beginPath();c.ellipse(cx+1,y+1,rad*1.6,rad,0,0,2.1);c.stroke();
+      }
     }
   });
+  m.wrapS=T.RepeatWrapping;
+  m.wrapT=T.ClampToEdgeWrapping;
   const root=new T.Group();
   const disc=new T.Mesh(new T.SphereGeometry(2.67,32,22),new T.ShaderMaterial({
     uniforms:{map:{value:m},opacity:{value:1}},transparent:true,
@@ -118,40 +149,151 @@ function cloudsGeometry(){
   return new T.IcosahedronGeometry(1,2);
 }
 
-function cloudModel(geometry,seed,scale) {
+function cloudOutlineGeometry(baseGeo,matrices){
+  const src=baseGeo.attributes.position,vCount=src.count,total=vCount*matrices.length;
+  const pos=new Float32Array(total*3),norm=new Float32Array(total*3);
+  const p=vec();
+  let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
+  let offset=0;
+  for(const m of matrices){
+    for(let i=0;i<vCount;i++){
+      p.fromBufferAttribute(src,i).applyMatrix4(m);
+      pos[offset]=p.x;pos[offset+1]=p.y;pos[offset+2]=p.z;
+      if(p.x<minX)minX=p.x;if(p.x>maxX)maxX=p.x;
+      if(p.y<minY)minY=p.y;if(p.y>maxY)maxY=p.y;
+      if(p.z<minZ)minZ=p.z;if(p.z>maxZ)maxZ=p.z;
+      offset+=3;
+    }
+  }
+  const cx=(minX+maxX)*.5,cy=(minY+maxY)*.5,cz=(minZ+maxZ)*.5;
+  const rx=Math.max(.4,(maxX-minX)*.5),ry=Math.max(.35,(maxY-minY)*.5),rz=Math.max(.35,(maxZ-minZ)*.5);
+  for(let i=0;i<pos.length;i+=3){
+    const nx=(pos[i]-cx)/rx,ny=(pos[i+1]-cy)/ry,nz=(pos[i+2]-cz)/rz;
+    const len=Math.hypot(nx,ny,nz);
+    if(len>1e-6){norm[i]=nx/len;norm[i+1]=ny/len;norm[i+2]=nz/len;}
+    else{norm[i]=0;norm[i+1]=1;norm[i+2]=0;}
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.BufferAttribute(pos,3));
+  geo.setAttribute('normal',new T.BufferAttribute(norm,3));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+const cloudColor=new T.Color('#eef0f5');
+
+function cloudModel(geometry,outlineMat,seed,scale) {
   const random=rng(seed),root=new T.Group(),shape=new T.Object3D();
-  const mat=material('#eef0f5',{flatShading:true,emissive:'#869fc7',emissiveIntensity:.16});
+  const mat=material(cloudColor,{emissive:'#869fc7',emissiveIntensity:.16});
   const puffs=new T.InstancedMesh(geometry,mat,19);
+  const matrices=[];
   for(let i=0;i<19;i++){
-    const x=(random()-.5)*3.45,y=(random()-.4)*.56,z=(random()-.5)*1.47;
-    const rad=.62+random()*.42,crest=1-Math.min(1,Math.abs(x)*.58);
-    shape.position.set(x,y+crest*.5,z);
-    shape.scale.set(rad*(1+random()*.65),rad*(.49+crest*.48),rad*(.61+random()*.41));
-    shape.rotation.set(random(),random()*3.2,random());
+    const x=(random()-.5)*3.25,y=(random()-.42)*.46,z=(random()-.5)*1.08;
+    const rad=.68+random()*.38,crest=1-Math.min(1,Math.abs(x)*.58);
+    shape.position.set(x,y+crest*.46,z);
+    shape.scale.set(rad*(1+random()*.36),rad*(.58+crest*.42),rad*(.72+random()*.30));
+    shape.rotation.set((random()-.5)*.26,random()*3.2,(random()-.5)*.26);
     shape.updateMatrix();puffs.setMatrixAt(i,shape.matrix);
+    matrices.push(shape.matrix.clone());
     puffs.setColorAt(i,new T.Color(['#f0eced','#e3ebf5','#cbd5e8','#f6ebe8'][i%4]));
   }
-  root.add(puffs);root.scale.setScalar(scale);
-  return {root,mat,puffs,scale,seed,flash:0};
+  puffs.layers.set(1);
+  const outline=new T.Mesh(cloudOutlineGeometry(geometry,matrices),outlineMat);
+  outline.layers.set(0);
+  root.add(puffs,outline);root.scale.setScalar(scale);
+  return {root,mat,puffs,outline,scale,seed,flash:0};
+}
+
+function polylineTubeGeometry(polylines,sides=6){
+  const positions=[],indices=[];
+  const dPrev=vec(),dNext=vec(),tang=vec(),right=vec(),up=vec(),ref=vec(),ringPt=vec();
+  let vBase=0;
+  for(const {points,r0,r1} of polylines){
+    const n=points.length;
+    if(n<2)continue;
+    let totalLen=0;
+    const cum=[0];
+    for(let i=1;i<n;i++){totalLen+=points[i].distanceTo(points[i-1]);cum.push(totalLen);}
+    const invLen=totalLen>1e-6?1/totalLen:0;
+    for(let i=0;i<n;i++){
+      if(i===0){
+        dNext.subVectors(points[1],points[0]);
+        if(dNext.lengthSq()<1e-10)dNext.set(0,-1,0);
+        else dNext.normalize();
+        tang.copy(dNext);
+      }else if(i===n-1){
+        dPrev.subVectors(points[n-1],points[n-2]);
+        if(dPrev.lengthSq()<1e-10)dPrev.set(0,-1,0);
+        else dPrev.normalize();
+        tang.copy(dPrev);
+      }else{
+        dPrev.subVectors(points[i],points[i-1]);
+        dNext.subVectors(points[i+1],points[i]);
+        if(dPrev.lengthSq()>1e-10)dPrev.normalize(); else dPrev.set(0,-1,0);
+        if(dNext.lengthSq()>1e-10)dNext.normalize(); else dNext.copy(dPrev);
+        tang.addVectors(dPrev,dNext);
+        if(tang.lengthSq()<1e-6)tang.copy(dNext);
+        else tang.normalize();
+      }
+      if(i===0){
+        ref.set(Math.abs(tang.x)<.8?1:0,Math.abs(tang.x)<.8?0:1,0);
+        right.crossVectors(tang,ref).normalize();
+      }else{
+        right.addScaledVector(tang,-right.dot(tang));
+        if(right.lengthSq()<1e-6){
+          ref.set(Math.abs(tang.x)<.8?1:0,Math.abs(tang.x)<.8?0:1,0);
+          right.crossVectors(tang,ref).normalize();
+        }else right.normalize();
+      }
+      up.crossVectors(tang,right).normalize();
+      const radius=T.MathUtils.lerp(r0,r1,cum[i]*invLen);
+      for(let s=0;s<sides;s++){
+        const a=s*Math.PI*2/sides,ca=Math.cos(a)*radius,sa=Math.sin(a)*radius;
+        ringPt.copy(points[i]).addScaledVector(right,ca).addScaledVector(up,sa);
+        positions.push(ringPt.x,ringPt.y,ringPt.z);
+      }
+      if(i>0){
+        const prevRow=vBase+(i-1)*sides,currRow=vBase+i*sides;
+        for(let s=0;s<sides;s++){
+          const nextS=(s+1)%sides;
+          indices.push(prevRow+s,currRow+nextS,currRow+s,prevRow+s,prevRow+nextS,currRow+nextS);
+        }
+      }
+    }
+    vBase+=n*sides;
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geo.setIndex(indices);
+  return geo;
 }
 
 function arcGeometry(origin,scale,seed){
   const random=rng(seed),path=[origin.clone()],jitter=()=>random()-.5;
   for(let i=1;i<=13;i++)path.push(origin.clone().add(vec(jitter()*1.21*scale,-i*.34*scale,jitter()*1.13*scale)));
-  const segments=[];
+  const segments=[],branches=[];
   const add=(a,b)=>segments.push(...a.toArray(),...b.toArray());
   for(let i=1;i<path.length;i++){
     add(path[i-1],path[i]);
     if(i%3===1&&i<11){
-      const a=path[i],side=i%2?1:-1;
+      const a=path[i],side=i%2?1:-1,branch=[a.clone()];
       let previous=a;
       for(let j=1;j<=5;j++){
-        const next=a.clone().add(vec(side*j*.31*scale+jitter()*.37,-j*.29*scale,jitter()*scale));
-        add(previous,next);previous=next;
+        const next=a.clone().add(vec((side*j*.31+jitter()*.37)*scale,-j*.29*scale,jitter()*scale));
+        add(previous,next);branch.push(next);previous=next;
       }
+      branches.push(branch);
     }
   }
-  return {segments:new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(segments,3)),path};
+  const haloLines=[{points:path,r0:.048*scale,r1:.030*scale},...branches.map(points=>({points,r0:.026*scale,r1:.012*scale}))];
+  const coreLines=[{points:path,r0:.017*scale,r1:.010*scale},...branches.map(points=>({points,r0:.009*scale,r1:.004*scale}))];
+  return {
+    segments:new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(segments,3)),
+    halo:polylineTubeGeometry(haloLines,6),
+    bolt:polylineTubeGeometry(coreLines,5),
+    path,
+    branches
+  };
 }
 
 function thunder() {
@@ -215,7 +357,8 @@ function isVec(v){return v&&Number.isFinite(v.x)&&Number.isFinite(v.y)&&Number.i
 export function createEffects(scene,lights,feedback,camera,quality) {
   const skyOrigin=camera.position, groundAt=quality.groundAt??(()=>0);
   const commonGlow=radial('#fffadbef','#fff4c680');
-  const cloudGeo=cloudsGeometry(),starGeo=starGeometry(),arcMat=new T.LineBasicMaterial({color:'#ede2ff',transparent:true,fog:false,toneMapped:false});
+  const cloudGeo=cloudsGeometry(),cloudOutlineMat=new T.MeshBasicMaterial({colorWrite:false,depthWrite:false}),starGeo=starGeometry();
+  const arcMat=new T.LineBasicMaterial({color:'#ffffff',transparent:true,depthWrite:false,fog:false,toneMapped:false});
   const blasts=[],clouds=[],stars=[],umbrellas=[];
   const group=new T.Group();group.name='Weather';scene.add(group);
   const background=surroundStars(commonGlow);background.layers.set(1);background.visible=false;group.add(background);
@@ -243,12 +386,13 @@ export function createEffects(scene,lights,feedback,camera,quality) {
     if(collection.length>=limit)remove(collection.shift());
     collection.push(value);group.add(value.root);
   };
-  const removeCloud=c=>{group.remove(c.root);c.mat.dispose();c.puffs.dispose();};
+  const removeCloud=c=>{group.remove(c.root);c.mat.dispose();c.puffs.dispose();c.outline.geometry.dispose();};
   const removeStar=s=>{group.remove(s.root);s.mesh.material.dispose();s.glow.material.dispose();};
   const removeUmbrella=u=>{group.remove(u.root);u.dispose();};
   const removeArc=a=>{
     group.remove(a.group);a.geo.dispose();a.line.material.dispose();
     a.core.geometry.dispose();a.core.material.dispose();
+    a.bolt.geometry.dispose();a.bolt.material.dispose();
   };
 
   function apply(command) {
@@ -282,7 +426,7 @@ export function createEffects(scene,lights,feedback,camera,quality) {
       mode='star';lights.night();magic.spawnBurst(p,tool.color);chimes.play('star');feedback('星星已定在天空，夜色正在过渡');
     }
     if(kind==='cloud'){
-      const c=cloudModel(cloudGeo,seed,scale),random=rng(seed);
+      const c=cloudModel(cloudGeo,cloudOutlineMat,seed,scale),random=rng(seed);
       c.root.position.copy(p);c.anchor=p;c.id=id;c.phase=random()*9;
       c.wind=.065+random()*.04;c.start=clock;
       add(clouds,c,12,removeCloud);magic.spawnBurst(p,tool.color);chimes.play('cloud');feedback('云朵已放置');
@@ -296,7 +440,7 @@ export function createEffects(scene,lights,feedback,camera,quality) {
         if(d<=(hitRadius*c.scale)**2&&d<sq){sq=d;nearest=c;}
       }
       if(!nearest&&command?.fromSketch&&clouds.length===0){
-        const autoCloud=cloudModel(cloudGeo,seed,scale),random=rng(seed);
+        const autoCloud=cloudModel(cloudGeo,cloudOutlineMat,seed,scale),random=rng(seed);
         autoCloud.root.position.copy(p);autoCloud.anchor=p.clone();autoCloud.id=++sequence;
         autoCloud.phase=random()*9;autoCloud.wind=.065+random()*.04;autoCloud.start=clock;
         add(clouds,autoCloud,12,removeCloud);
@@ -308,12 +452,13 @@ export function createEffects(scene,lights,feedback,camera,quality) {
       }else{
         nearest.flash=.79;lights.pulse();
         const origin=nearest.root.getWorldPosition(vec());
-        const {segments,path}=arcGeometry(origin,nearest.scale,seed);
+        const {segments,halo,bolt:boltGeo}=arcGeometry(origin,nearest.scale,seed);
         const line=new T.LineSegments(segments,arcMat.clone()),g=new T.Group();
-        const pulse=new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(path,false,'centripetal'),15,.042*nearest.scale,5,false),
-          basic('#b0a1ff',{transparent:true,depthWrite:false,fog:false,toneMapped:false}));
-        g.add(line,pulse);g.traverse(o=>o.layers.set(1));group.add(g);
-        blasts.push({group:g,line,core:pulse,geo:segments,age:0});
+        const pulse=new T.Mesh(halo,basic('#a694ff',{transparent:true,depthWrite:false,fog:false,toneMapped:false}));
+        const bolt=new T.Mesh(boltGeo,basic('#f6f1ff',{transparent:true,depthWrite:false,fog:false,toneMapped:false}));
+        pulse.renderOrder=1;bolt.renderOrder=2;line.renderOrder=3;
+        g.add(pulse,bolt,line);g.traverse(o=>o.layers.set(1));group.add(g);
+        blasts.push({group:g,line,core:pulse,bolt,geo:segments,age:0});
         audio.play(origin.distanceTo(camera.position));
         result.cloudId=nearest.id;
         feedback('雷击命中目标云');
@@ -422,7 +567,7 @@ export function createEffects(scene,lights,feedback,camera,quality) {
     function inspect(item, kind, position, label) {
       item.root.updateWorldMatrix(true,true);
       item.root.traverseVisible(node => {
-        if (!node.isMesh) return;
+        if (!node.isMesh || node === item.outline) return;
         intersections.length = 0;
         pickRay.intersectObject(node,false,intersections);
         if (intersections.length && intersections[0].distance < closest) {
@@ -460,7 +605,7 @@ export function createEffects(scene,lights,feedback,camera,quality) {
       sun.root.position.copy(camera.position).addScaledVector(sun.direction,102);
       sun.root.quaternion.copy(camera.quaternion);
       sun.rotation.rotation.z=time*.25;
-      sun.rotation.rotation.y=time*.12;
+      sun.disc.rotation.y=time*.12;
       sun.root.scale.setScalar(Math.max(.07,sunState.alpha)*sunState.scale);
       const a=sun.positions;
       for(let i=0;i<a.length/3;i++){
@@ -491,15 +636,20 @@ export function createEffects(scene,lights,feedback,camera,quality) {
       c.root.position.copy(c.anchor).add(facing.set(shift,Math.sin(age*.38+c.phase)*.17+Math.sin(c.phase)*-.17,shift*.34));
       c.flash=Math.max(0,c.flash-dt);
       const flash=c.flash>0?Math.pow(c.flash/.79,1.65):0;
-      c.mat.emissiveIntensity=.16+flash*4.1;
-      c.mat.emissive.setRGB(.31+flash*.60,.42+flash*.52,.66+flash*.29);
+      // Keep the struck cloud's shading below the exposure shoulder during the daylight flash.
+      const dayFlash=state.value*Math.min(flash,state.flash**2);
+      c.mat.color.copy(cloudColor).multiplyScalar(1/(1+.55*dayFlash));
+      const nightFlash=flash*night;
+      c.mat.emissiveIntensity=.16+nightFlash*.62;
+      c.mat.emissive.setRGB(.31+nightFlash*.34,.42+nightFlash*.28,.66+nightFlash*.24);
     }
     for(let i=blasts.length-1;i>=0;i--){
       const a=blasts[i];a.age+=dt;
       if(a.age>.81){removeArc(a);blasts.splice(i,1);continue;}
-      const f=(1-a.age/.81)**1.55;
-      a.line.material.opacity=f*(.72+.28*Math.sin(a.age*95)**2);
-      a.core.material.opacity=f*.71;
+      const f=(1-a.age/.81)**1.55,flicker=.72+.28*Math.sin(a.age*95)**2;
+      a.line.material.opacity=f*flicker;
+      a.bolt.material.opacity=f*(.82+.18*flicker);
+      a.core.material.opacity=f*.62;
     }
     snow.step(dt,umbrellas);
     magic.step(dt,time,lights.state.value);
