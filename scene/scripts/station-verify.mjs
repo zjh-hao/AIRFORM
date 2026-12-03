@@ -25,7 +25,7 @@ try{
  }
  await p.evaluate(()=>{__ctx.playerObj.setPose(5,-4,27,25)});
  async function button(kind,scroll=0){
-  await p.locator('#gesture-guide > summary').click();
+  if(!await p.locator('#gesture-guide').evaluate(el=>el.open))await p.locator('#gesture-guide > summary').click();
   await p.getByRole('button',{name:'绘画与生成物',exact:true}).click();
   if(!await p.locator('#manual-tools').evaluate(el=>el.open))await p.locator('#manual-tools > summary').click();
   await p.locator('#tools [data-kind="'+kind+'"]').click();
@@ -53,8 +53,114 @@ try{
   return {result,again,stale,expected:cloud.id,point:point.toArray(),played:airformCheck.inspect().audio.played};
  });
  assert(stroke.result.cloudId===far.id&&stroke.again.id===stroke.result.id&&stroke.played===2&&stroke.stale.reason==='stale-stroke');
+ const picking=await p.evaluate(async()=>{
+  const {createEffects}=await import('/src/effects.js');
+  const {THREE:T,camera,quality}=__ctx,scene=new T.Scene();
+  const effects=createEffects(scene,{reset(){}},()=>{},camera,quality);
+  const origin=new T.Vector3(0,5,0),forward=new T.Vector3(0,0,-1);
+  const far=effects.apply({kind:'cloud',position:new T.Vector3(0,5,-12)});
+  const near=effects.apply({kind:'cloud',position:new T.Vector3(0,5,-8)});
+  const roots=scene.getObjectByName('Weather').children.filter(o=>o.children[0]?.isInstancedMesh);
+  let proxyTests=0;
+  for(const root of roots)root.children[1].raycast=()=>{proxyTests++;};
+  const hit=effects.pickMovable(origin,forward);
+  const miss=effects.pickMovable(origin,forward.clone().negate())===null;
+  const destination=new T.Vector3(5,5,-8);
+  const moved=hit&&effects.moveMovable(hit,destination)&&hit.position.equals(destination);
+  const behind=effects.pickMovable(origin,forward);
+  effects.reset();
+  const reset=effects.pickMovable(origin,forward)===null;
+  const umbrella=effects.apply({kind:'umbrella',position:new T.Vector3(0,2,-8)});
+  const canopy=effects.pickMovable(new T.Vector3(.42,8,-8),new T.Vector3(0,-1,0));
+  const rim=effects.pickMovable(new T.Vector3(0,2,0),forward);
+  const handle=effects.pickMovable(new T.Vector3(0,1.15,0),forward);
+  effects.reset();
+  return {proxyTests,miss,moved,reset,near:hit?.target.id===near.id&&hit.contact.z>-8,far:behind?.target.id===far.id,
+   canopy:canopy?.target.id===umbrella.id&&canopy.contact.y>2.3,
+   rim:rim?.target.id===umbrella.id&&rim.contact.z>-7.2,
+   handle:handle?.target.id===umbrella.id};
+ });
+ assert.deepEqual(picking,{proxyTests:0,miss:true,moved:true,reset:true,near:true,far:true,canopy:true,rim:true,handle:true});
  await p.evaluate(()=>__ctx.playerObj.setPose(4.8,-5.9,26,4));
  await button('snow',-8);await button('umbrella');await wait(()=>airformCheck.inspect().hits>=2);await snap('广场雪与伞');
+ const canopyNormals=await p.evaluate(()=>{
+  const {THREE:T,camera}=__ctx;
+  const umbrella=AIRFORM.nearestUmbrella(camera.position,camera.getWorldDirection(new T.Vector3()));
+  const {position,normal}=umbrella.root.children[0].geometry.attributes;
+  const seen=new Map();let shared=0,maxGap=0,maxLengthError=0;
+  for(let i=0;i<position.count;i++){
+   const key=new T.Vector3().fromBufferAttribute(position,i).toArray().map(v=>Math.round(v*1e6)).join(',');
+   const n=new T.Vector3().fromBufferAttribute(normal,i),other=seen.get(key);
+   maxLengthError=Math.max(maxLengthError,Math.abs(n.length()-1));
+   if(other){shared++;maxGap=Math.max(maxGap,n.distanceTo(other));}else seen.set(key,n);
+  }
+  return {shared,maxGap,maxLengthError};
+ });
+ assert(canopyNormals.shared>0&&canopyNormals.maxGap<1e-6&&canopyNormals.maxLengthError<1e-6,JSON.stringify(canopyNormals));
+ const umbrellaGeometry=await p.evaluate(()=>{
+  const {THREE:T,camera}=__ctx;
+  const umbrella=AIRFORM.nearestUmbrella(camera.position,camera.getWorldDirection(new T.Vector3()));
+  const [canopy,rim,...rest]=umbrella.root.children;
+  const cPos=canopy.geometry.attributes.position,cIdx=canopy.geometry.index;
+  const v0=new T.Vector3(),v1=new T.Vector3(),v2=new T.Vector3(),e1=new T.Vector3(),e2=new T.Vector3();
+  let validTris=0,degenTris=0;
+  for(let i=0;i<cIdx.count;i+=3){
+   v0.fromBufferAttribute(cPos,cIdx.getX(i));v1.fromBufferAttribute(cPos,cIdx.getX(i+1));v2.fromBufferAttribute(cPos,cIdx.getX(i+2));
+   e1.subVectors(v1,v0);e2.subVectors(v2,v0);
+   if(e1.cross(e2).length()*.5>1e-10)validTris++;else degenTris++;
+  }
+  const rPos=rim.geometry.attributes.position,rNorm=rim.geometry.attributes.normal;
+  const {tubularSegments:rSeg,radialSegments:rRad,closed:rimClosed,path:rimPath}=rim.geometry.parameters;
+  let rimSeamPosGap=0,rimSeamNormGap=0;
+  for(let j=0;j<=rRad;j++){
+   const p0=new T.Vector3().fromBufferAttribute(rPos,j),p1=new T.Vector3().fromBufferAttribute(rPos,rSeg*(rRad+1)+j);
+   const n0=new T.Vector3().fromBufferAttribute(rNorm,j),n1=new T.Vector3().fromBufferAttribute(rNorm,rSeg*(rRad+1)+j);
+   rimSeamPosGap=Math.max(rimSeamPosGap,p0.distanceTo(p1));
+   rimSeamNormGap=Math.max(rimSeamNormGap,n0.distanceTo(n1));
+  }
+  const countBoundaryEdges=g=>{
+   const pos=g.attributes.position,idx=g.index,edges=new Map();
+   const key=i=>`${Math.round(pos.getX(i)*1e5)},${Math.round(pos.getY(i)*1e5)},${Math.round(pos.getZ(i)*1e5)}`;
+   const add=(a,b)=>{const ka=key(a),kb=key(b);if(ka===kb)return;const k=ka<kb?ka+'|'+kb:kb+'|'+ka;edges.set(k,(edges.get(k)||0)+1);};
+   for(let i=0;i<idx.count;i+=3){const a=idx.getX(i),b=idx.getX(i+1),c=idx.getX(i+2);add(a,b);add(b,c);add(c,a);}
+   let open=0;for(const c of edges.values())if(c===1)open++;return open;
+  };
+  let openSolidMeshes=0,minCapDot=1,maxRibExceed=-Infinity,maxRibRadius=0;
+  for(const mesh of [rim,...rest]){
+   if(countBoundaryEdges(mesh.geometry)>0)openSolidMeshes++;
+   const g=mesh.geometry,params=g.parameters;
+   if(g.type==='TubeGeometry'&&!params.closed){
+    const pos=g.attributes.position,norm=g.attributes.normal,idx=g.index;
+    const capStart=params.tubularSegments*params.radialSegments*6;
+    for(let i=capStart;i<idx.count;i+=3){
+     const ia=idx.getX(i),ib=idx.getX(i+1),ic=idx.getX(i+2);
+     v0.fromBufferAttribute(pos,ia);v1.fromBufferAttribute(pos,ib);v2.fromBufferAttribute(pos,ic);
+     e1.subVectors(v1,v0);e2.subVectors(v2,v0);
+     const fn=e1.cross(e2).normalize(),vn=new T.Vector3().fromBufferAttribute(norm,ia);
+     minCapDot=Math.min(minCapDot,fn.dot(vn));
+    }
+   }
+  }
+  for(const mesh of rest.slice(0,16)){
+   const pos=mesh.geometry.attributes.position;
+   for(let i=0;i<pos.count;i++){
+    const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),r=Math.hypot(x,z);
+    maxRibRadius=Math.max(maxRibRadius,r);
+    maxRibExceed=Math.max(maxRibExceed,y-.40*(1-(r/.94)**2));
+   }
+  }
+  return {
+   validTris,degenTris,
+   canopyCastShadow:canopy.castShadow,canopyReceiveShadow:canopy.receiveShadow,
+   rimClosed:!!rimClosed,rimCurveClosed:!!rimPath?.closed,rimSeamPosGap,rimSeamNormGap,
+   openSolidMeshes,minCapDot,maxRibExceed,maxRibRadius,
+  };
+ });
+ assert(umbrellaGeometry.validTris===600&&umbrellaGeometry.degenTris===0,JSON.stringify(umbrellaGeometry));
+ assert(umbrellaGeometry.canopyCastShadow&&umbrellaGeometry.canopyReceiveShadow,JSON.stringify(umbrellaGeometry));
+ assert(umbrellaGeometry.rimClosed&&umbrellaGeometry.rimCurveClosed&&umbrellaGeometry.rimSeamPosGap<1e-6&&umbrellaGeometry.rimSeamNormGap<1e-6,JSON.stringify(umbrellaGeometry));
+ assert(umbrellaGeometry.openSolidMeshes===0&&umbrellaGeometry.minCapDot>1-1e-6,JSON.stringify(umbrellaGeometry));
+ assert(umbrellaGeometry.maxRibExceed<0&&umbrellaGeometry.maxRibRadius<=.94,JSON.stringify(umbrellaGeometry));
  await p.locator('#move').click();await p.mouse.move(940,420);for(let i=0;i<10;i++)await p.mouse.wheel(0,120);await p.keyboard.press('Enter');
  await p.waitForTimeout(600);const outside=await p.evaluate(()=>airformCheck.inspect());await p.waitForTimeout(1000);
  assert.equal(await p.evaluate(()=>airformCheck.inspect().hits),outside.hits);
@@ -64,6 +170,6 @@ try{
  await p.keyboard.press('Delete');const reset=await p.evaluate(()=>airformCheck.inspect());assert(reset.flakes===0&&reset.clouds.length===0&&reset.stars===0&&!reset.sun&&!reset.moon);
  await wait(()=>airformCheck.inspect().daylight===1);await p.waitForTimeout(300);const restored=await readDay();
  for(const k of ['sun','hemi'])assert(Math.abs(baseline[k]-restored[k])<.003,k);for(const k of ['dir','sky','fog'])for(let j=0;j<3;j++)assert(Math.abs(baseline[k][j]-restored[k][j])<.001,k);
- assert.deepEqual(issues,[]);await writeFile(new URL('结果.json',out),JSON.stringify({issues,shops,actions,stroke,reset,outside,baseline,restored},null,2));
+ assert.deepEqual(issues,[]);await writeFile(new URL('结果.json',out),JSON.stringify({issues,shops,actions,stroke,picking,canopyNormals,umbrellaGeometry,reset,outside,baseline,restored},null,2));
  console.log('四店与七按钮、远云、两种雪伞顺序、异步笔迹通过');
 }finally{await b.close()}
