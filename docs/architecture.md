@@ -2,7 +2,7 @@
 
 ## Astra Python GPU
 
-根目录 `AIRFORM.html` 进入回环地址 `127.0.0.1:4197`。服务关闭时，网页上的启动按钮通过安装时注册的 `airform-astra-python` Windows 协议运行本机服务。
+根目录 `AIRFORM.html` 进入回环地址 `127.0.0.1:4297/scene/`。服务关闭时，启动按钮通过安装时注册的 `airform-v11` Windows 协议运行本机服务。
 
 开启 Astra 会话时，Python 默认用 ONNX Runtime DirectML 在 GPU 上执行原 `hand_landmarker.task` 内的掌部检测和关键点网络。安装时从原模型转换 ONNX 并写入 `.cache/astra-gpu`。图像裁剪、检测框解码、跟踪区和坐标映射在 Python 中完成，沿用 MediaPipe 手部任务的阈值和几何。访问 `?input=astra&delegate=CPU` 可运行原来的 MediaPipe Tasks CPU 对照。 [MediaPipe 手部任务实现](https://github.com/google-ai-edge/mediapipe/tree/master/mediapipe/tasks/cc/vision) · [ONNX Runtime DirectML](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html)
 

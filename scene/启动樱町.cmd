@@ -26,8 +26,9 @@ if not exist "dist\.airform-build" (
 node scripts\serve.mjs --open
 goto done
 :astra
+if not defined AIRFORM_PORT set "AIRFORM_PORT=4297"
 cd ..
-".venv\Scripts\python.exe" -m backend.astra.server --open-scene
+".venv\Scripts\python.exe" -m backend.astra.server --open-scene --port "%AIRFORM_PORT%"
 :done
 if errorlevel 1 goto failed
 exit /b 0

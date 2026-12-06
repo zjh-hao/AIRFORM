@@ -6,7 +6,7 @@
 
 1. 克隆本仓库，按 [requirement.md](requirement.md) 安装 Python 3.12 x64、Node.js 24（含 npm），并准备 Edge 或 Chrome。Astra 用户另装匹配的 OpenNI2 x64 驱动与插件。
 2. 双击 [setup/install.cmd](setup/install.cmd) 完成一次性安装。
-3. 双击根目录的 **[AIRFORM.html](AIRFORM.html)**。本机服务关闭时点「启动 Python GPU 工坊」，按浏览器提示允许打开。选好模式后点「启动摄像头」。普通摄像头可在「工坊设置」切换。
+3. 双击根目录的 **[AIRFORM.html](AIRFORM.html)** 进入樱町绘境。本机服务关闭时点「启动 AIRFORM v11」，按浏览器提示允许打开。进入场景后点「Astra 隔空」启用深度相机。点「返回工坊」可使用特效工坊及其普通摄像头模式。
 
 ## 空间绘画与掌上全息
 
