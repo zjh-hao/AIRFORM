@@ -417,19 +417,12 @@ class AstraTests(unittest.TestCase):
                              [float(np.cos(i * np.pi / 4) * 0.85), float(np.sin(i * np.pi / 4) * 0.85)]] for i in range(8)]
                 self.assertEqual(post_recognize([sun_ring] + sun_rays).get('type'), 'sun')
 
-                # v9 accuracy upgrades: 1-stroke & 2-stroke heart, Z vs lightning, G vs moon, pine tree, slanted E/R
-                ht = np.linspace(0, 2 * np.pi, 48)
-                heart_pts = np.stack([
-                    16 * np.sin(ht) ** 3 / 18.0,
-                    (13 * np.cos(ht) - 5 * np.cos(2 * ht) - 2 * np.cos(3 * ht) - np.cos(4 * ht)) / 18.0,
-                ], 1)
-                self.assertEqual(post_recognize([heart_pts.tolist()], closed_hint=True).get('type'), 'heart')
-                self.assertEqual(post_recognize([heart_pts[:25].tolist(), np.vstack([heart_pts[0:1], heart_pts[47:23:-1]]).tolist()]).get('type'), 'heart')
+                # Z vs lightning, G vs moon, pine tree.
                 self.assertEqual(post_recognize([[[-0.5, 0.85], [0.5, 0.85], [-0.5, -0.85], [0.5, -0.85]]]).get('char'), 'Z')
                 g_pts = np.stack([np.cos(np.deg2rad(np.linspace(45, 345, 28))) * 0.65, np.sin(np.deg2rad(np.linspace(45, 345, 28))) * 0.85], 1).tolist() + [[0.65, -0.05], [0.05, -0.05]]
                 self.assertEqual(post_recognize([g_pts]).get('char'), 'G')
                 self.assertEqual(post_recognize([[[0, 0.85], [-0.5, 0.15], [0.5, 0.15], [0, 0.85]], [[-0.65, -0.35], [0, 0.3], [0.65, -0.35], [-0.65, -0.35]], [[0, -0.35], [0, -0.85]]]).get('type'), 'tree')
-                # Circle must never false-trigger heart
+                # A single ring remains a circle in workshop mode.
                 circ = np.stack([np.cos(np.linspace(0, 2 * np.pi, 32)) * 0.8, np.sin(np.linspace(0, 2 * np.pi, 32)) * 0.8], 1).tolist()
                 self.assertEqual(post_recognize([circ], closed_hint=True).get('type'), 'sphere')
 
@@ -641,13 +634,87 @@ class AstraTests(unittest.TestCase):
         # 3. Minimal 2-stroke umbrella
         umb = [[[-0.75, 0.2], [0.0, 0.8], [0.75, 0.2]], [[0.0, 0.78], [0.0, -0.8], [0.22, -0.75]]]
         self.assertEqual(rec.recognize(umb, scene_hint='sakuramachi').get('type'), 'umbrella')
-        # 4. Slightly gapped / lopsided heart succeeds in sakuramachi mode
-        ht = np.linspace(0.08, 2 * np.pi - 0.18, 36)
-        gapped_heart = np.stack([
-            16 * np.sin(ht) ** 3 / 18.0 * 1.15,
-            (13 * np.cos(ht) - 5 * np.cos(2 * ht) - 2 * np.cos(3 * ht) - np.cos(4 * ht)) / 18.0,
-        ], 1).tolist()
-        self.assertEqual(rec.recognize([gapped_heart], scene_hint='sakuramachi').get('type'), 'heart')
+        self.assertNotIn('heart', rec.status()['supportedPatterns'])
+
+    def test_scene_guide_sketches(self):
+        rec = get_sketch_recognizer()
+        path = Path(__file__).resolve().parents[2] / 'scene/src/gesture-paths.json'
+        guide = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual(set(guide) - {'letter'}, set(rec.status()['supportedPatterns']))
+        rng = np.random.default_rng(23)
+        for key, lines in guide.items():
+            clean = [(np.array(line)-50) / [50,-50] for line in lines]
+            with self.subTest(symbol=key):
+                result = rec.recognize([line.tolist() for line in clean], scene_hint='sakuramachi')
+                self.assertEqual(result.get('type'), key, result)
+                if key == 'letter':
+                    self.assertEqual(result.get('char'), 'A')
+                    continue
+                # Simulate frame spacing, a slight tilt, drift and a short end gap.
+                strokes = []
+                for line in clean:
+                    arc = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+                    frames = np.linspace(0, arc[-1]*0.97, 46)
+                    st = np.column_stack([np.interp(frames, arc, axis) for axis in line.T])
+                    st = st @ [[1.05, 0.085], [-0.075, 0.96]] + rng.normal(0, 0.012, st.shape)
+                    strokes.append(np.round(st+[0.22,-0.35],3).tolist())
+                result = rec.recognize(strokes, scene_hint='sakuramachi')
+                self.assertEqual(result.get('type'), key, result)
+
+    def test_scene_moon_arcs(self):
+        rec = get_sketch_recognizer()
+        path = Path(__file__).resolve().parents[2] / 'scene/src/gesture-paths.json'
+        line = (np.array(json.loads(path.read_text(encoding='utf-8'))['moon'][0])-50) / [50, -50]
+        tip = line[:, 1].argmin()
+        outer, inner = line[:tip+1], line[tip:]
+        t = np.deg2rad(np.linspace(45, 315, 25))
+        for strokes in ([outer], [outer[::-1]*[-1,1]], [outer, inner[::-1]],
+                        [inner[1:-2], outer], [np.column_stack([0.8*np.cos(t), np.sin(t)])]):
+            result = rec.recognize([s.tolist() for s in strokes], scene_hint='sakuramachi')
+            self.assertEqual(result.get('type'), 'moon', result)
+        t = np.linspace(0, 2*np.pi, 29)
+        circle = np.column_stack([np.cos(t), np.sin(t)])
+        result = rec.recognize([circle.tolist()], scene_hint='sakuramachi')
+        self.assertEqual(result.get('type'), 'sphere', result)
+
+    def test_scene_ambiguous_letters(self):
+        rec = get_sketch_recognizer()
+        t = np.linspace(0, 2*np.pi, 40)
+        upright = np.column_stack([0.4*np.sin(2*t), 0.8*np.sin(t)])
+        for ch, strokes in {
+            '8': [upright.tolist()],
+            'Z': [[[-0.5, 0.85], [0.5, 0.85], [-0.5, -0.85], [0.5, -0.85]]],
+            'T': [[[-0.6, 0.8], [0.6, 0.8]], [[0.0, 0.8], [0.0, -0.8]]],
+            'M': [[[-0.6,-0.8], [-0.5,0.8], [0,-0.1], [0.5,0.8], [0.6,-0.8]]],
+        }.items():
+            with self.subTest(ch=ch):
+                self.assertEqual(rec.recognize(strokes, scene_hint='sakuramachi').get('char'), ch)
+        # A sideways figure eight is a butterfly in either drawing direction.
+        self.assertEqual(rec.recognize([upright[::-1, ::-1].tolist()], scene_hint='sakuramachi').get('type'), 'butterfly')
+
+    def test_scene_compound_shapes(self):
+        rec = get_sketch_recognizer()
+        t = np.linspace(0, 2*np.pi, 21)
+        outline = np.column_stack([0.78*np.cos(t), 0.9*np.sin(t)])
+        ring = (outline*0.62 + [0.085, -0.05]).tolist()
+        smile = [[-0.46, -0.12], [0.01, -0.44], [0.39, -0.16]]
+        left = [[-0.31, 0.25], [-0.32, 0.09]]
+        right = [[0.27, 0.08], [0.28, 0.27]]
+        for key, strokes in {
+            'sphere': [outline.tolist()],
+            'hexagon': [ring, outline[::-1].tolist()],
+            'smiley': [smile, right, outline.tolist(), left],
+            'flower': [[[0.05, -0.82], [-0.07, -1.63]], outline.tolist()],
+            'sun': [outline.tolist(), [[0.92,0.03], [1.29,0.12]], [[-1.2,0.22], [-0.81,0.13]]],
+        }.items():
+            with self.subTest(key=key):
+                result = rec.recognize(strokes, scene_hint='sakuramachi')
+                self.assertEqual(result.get('type'), key, result)
+        # If the combined ink resembles a letter, a valid last figure still wins.
+        a = [[[-0.6,-0.76], [0,0.8], [0.6,-0.76]], [[-0.32,-0.12], [0.32,-0.12]]]
+        result = rec.recognize(a, fallback_strokes=[outline.tolist()], scene_hint='sakuramachi')
+        self.assertEqual(result.get('type'), 'sphere', result)
+        self.assertTrue(result['usedFallback'])
 
 
 if __name__ == '__main__':

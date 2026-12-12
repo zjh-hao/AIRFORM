@@ -3,7 +3,7 @@ import { CylinderGeometry, ExtrudeGeometry, OctahedronGeometry, Path, Shape } fr
 export const SUPPORTED_PATTERN_TYPES = [
   'moon', 'star', 'cloud', 'lightning', 'sun', 'diamond', 'hexagon',
   'crown', 'house', 'flower', 'tree', 'umbrella', 'butterfly',
-  'snowflake', 'smiley', 'hourglass', 'heart',
+  'snowflake', 'smiley', 'hourglass',
 ];
 
 export const DISPLAY_NAMES = {
@@ -26,7 +26,6 @@ export const DISPLAY_NAMES = {
   snowflake: '雪花',
   smiley: '笑脸',
   hourglass: '沙漏',
-  heart: '爱心',
 };
 
 function polyShape(pts, scale = 1) {
@@ -156,18 +155,6 @@ function smileyShape(r) {
   return outer;
 }
 
-function heartShape(r) {
-  const pts = [];
-  const count = 44;
-  for (let i = 0; i < count; i++) {
-    const t = (i / count) * Math.PI * 2;
-    const x = (16 * Math.sin(t) ** 3) / 16.5;
-    const y = (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 15.5;
-    pts.push([x * r, y * r]);
-  }
-  return polyShape(pts);
-}
-
 export function buildPatternGeometry(type, radius = 0.65) {
   const r = Math.max(0.28, Math.min(2.2, radius));
   switch (type) {
@@ -215,7 +202,6 @@ export function buildPatternGeometry(type, radius = 0.65) {
       [-0.72, 0.88], [0.72, 0.88], [0.72, 0.62], [0.16, 0.0], [0.72, -0.62], [0.72, -0.88],
       [-0.72, -0.88], [-0.72, -0.62], [-0.16, 0.0], [-0.72, 0.62],
     ], r), r);
-    case 'heart': return extrudeSolid(heartShape(r), r);
     default: return extrudeSolid(starShape(r, 5, 0.45), r);
   }
 }

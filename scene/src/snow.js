@@ -1,148 +1,37 @@
 import * as T from 'three';
-import {rng,vec} from './model.js';
+import {rng} from './model.js';
 
-export const UMBRELLA=Object.freeze({radius:.94,rise:.40,minimumY:1.05});
-const tau=2*Math.PI;
-const canopyY=r=>UMBRELLA.rise*(1-(r/UMBRELLA.radius)**2);
+import { UMBRELLA } from './fx/umbrellas.js';
+export { UMBRELLA, makeUmbrella } from './fx/umbrellas.js';
+const tau = 2*Math.PI;
 
-export function makeUmbrella(position,scale,yaw){
-  const root=new T.Group(),geo=new T.BufferGeometry();
-  root.position.copy(position);root.rotation.y=yaw;root.scale.setScalar(scale);
-  const layers=8,sectors=8,slices=5,positions=[],normals=[],indices=[];
-  const radius=(r,t)=>r*(1-.035*Math.sin(t*sectors/2)**2);
-  const slope=2*UMBRELLA.rise/UMBRELLA.radius**2,normal=vec();
-  for(let j=0;j<=layers;j++){
-    const r=j/layers*UMBRELLA.radius;
-    for(let i=0;i<=sectors*slices;i++){
-      const a=i/(sectors*slices)*tau,rr=radius(r,a);
-      const x=Math.sin(a)*rr,z=Math.cos(a)*rr;
-      positions.push(x,canopyY(rr),z);
-      // The paraboloid gives matching normals at the repeated apex and seam vertices.
-      normal.set(slope*x,1,slope*z).normalize();
-      normals.push(normal.x,normal.y,normal.z);
-    }
-  }
-  const stride=sectors*slices+1;
-  for(let s=0;s<sectors;s++){
-    const start=indices.length;
-    for(let j=0;j<layers;j++)for(let i=s*slices;i<(s+1)*slices;i++){
-      const a=j*stride+i,b=a+stride;
-      indices.push(a,b,b+1);
-      if(j>0)indices.push(a,b+1,a+1);
-    }
-    geo.addGroup(start,indices.length-start,s%2);
-  }
-  geo.setIndex(indices);
-  geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-  geo.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
-  const fabric=['#ba5266','#d86d78'].map(color=>{
-    const mat=new T.MeshStandardMaterial({color,roughness:.82,side:T.DoubleSide});
-    mat.customProgramCacheKey=()=>'umbrella-canopy';
-    mat.onBeforeCompile=shader=>{
-      shader.fragmentShader=shader.fragmentShader.replace(
-        '#include <lights_fragment_begin>',
-        T.ShaderChunk.lights_fragment_begin.replace(
-          'getDirectionalLightInfo( directionalLight, directLight );',
-          'getDirectionalLightInfo( directionalLight, directLight );\nif(!gl_FrontFacing){directLight.color=vec3(0.0);directLight.visible=false;}'
-        )
-      );
-    };
-    return mat;
-  });
-  const rim=new T.MeshStandardMaterial({color:'#f0aa9d',roughness:.76});
-  const metal=new T.MeshStandardMaterial({color:'#a99b93',roughness:.42,metalness:.47});
-  const handle=new T.MeshStandardMaterial({color:'#604750',roughness:.74});
-  const canopy=new T.Mesh(geo,fabric);canopy.castShadow=true;canopy.receiveShadow=true;
-  root.add(canopy);
-  function capTube(tubeGeo){
-    const {path,tubularSegments:seg,radialSegments:rad}=tubeGeo.parameters;
-    const pos=tubeGeo.attributes.position,norm=tubeGeo.attributes.normal,uv=tubeGeo.attributes.uv;
-    const nextPos=[...pos.array],nextNorm=[...norm.array],nextUv=[...uv.array],nextIdx=[...tubeGeo.index.array];
-    const ringStride=rad+1,addCap=(ring,center,outNormal,flip)=>{
-      const cIdx=nextPos.length/3;
-      nextPos.push(center.x,center.y,center.z);
-      nextNorm.push(outNormal.x,outNormal.y,outNormal.z);
-      nextUv.push(.5,.5);
-      const base=nextPos.length/3;
-      for(let j=0;j<rad;j++){
-        const src=ring*ringStride+j,ang=j/rad*tau;
-        nextPos.push(pos.getX(src),pos.getY(src),pos.getZ(src));
-        nextNorm.push(outNormal.x,outNormal.y,outNormal.z);
-        nextUv.push(.5+.5*Math.cos(ang),.5+.5*Math.sin(ang));
-      }
-      for(let j=0;j<rad;j++){
-        const next=(j+1)%rad;
-        if(flip)nextIdx.push(cIdx,base+next,base+j);
-        else nextIdx.push(cIdx,base+j,base+next);
-      }
-    };
-    addCap(0,path.getPointAt(0),tubeGeo.tangents[0].clone().negate().normalize(),false);
-    addCap(seg,path.getPointAt(1),tubeGeo.tangents[seg].clone().normalize(),true);
-    tubeGeo.setIndex(nextIdx);
-    tubeGeo.setAttribute('position',new T.Float32BufferAttribute(nextPos,3));
-    tubeGeo.setAttribute('normal',new T.Float32BufferAttribute(nextNorm,3));
-    tubeGeo.setAttribute('uv',new T.Float32BufferAttribute(nextUv,2));
-    return tubeGeo;
-  }
-  function tube(coords,r,mat,seg,closed=false,radial=6){
-    const curve=new T.CatmullRomCurve3(coords,closed);
-    const tubeGeo=new T.TubeGeometry(curve,seg,r,radial,closed);
-    if(!closed)capTube(tubeGeo);
-    const mesh=new T.Mesh(tubeGeo,mat);
-    root.add(mesh);return mesh;
-  }
-  const outline=[];
-  for(let i=0;i<sectors*slices;i++){
-    const a=i/(sectors*slices)*tau,r=radius(UMBRELLA.radius,a);
-    outline.push(vec(Math.sin(a)*r,canopyY(r),Math.cos(a)*r));
-  }
-  const rimMesh=tube(outline,.020,rim,sectors*slices,true,8);
-  rimMesh.castShadow=true;rimMesh.receiveShadow=true;
-  const ribMaxR=UMBRELLA.radius-.015;
-  for(let s=0;s<sectors;s++){
-    const a=s/sectors*tau,points=[];
-    for(let j=0;j<=5;j++){
-      const r=j/5*ribMaxR;
-      points.push(vec(Math.sin(a)*r,canopyY(r)-.020,Math.cos(a)*r));
-    }
-    const rib=tube(points,.014,metal,7,false,6);rib.receiveShadow=true;
-    const strut=tube([vec(0,.02,0),points[3]],.008,metal,2,false,6);strut.receiveShadow=true;
-  }
-  const shaft=new T.Mesh(new T.CylinderGeometry(.024,.024,1.31,10),metal);
-  shaft.position.y=-.193;shaft.castShadow=true;shaft.receiveShadow=true;root.add(shaft);
-  const button=new T.Mesh(new T.SphereGeometry(.068,9,6),rim);
-  button.position.y=.441;button.castShadow=true;button.receiveShadow=true;root.add(button);
-  const handleMesh=tube([vec(0,-.68,0),vec(0,-.88,0),vec(.08,-.988,0),vec(.21,-.965,0),vec(.25,-.857,0)],.038,handle,16,false,10);
-  handleMesh.castShadow=true;handleMesh.receiveShadow=true;
-  return {root,scale,dispose(){
-    root.traverse(o=>o.geometry?.dispose());
-    [...fabric,rim,metal,handle].forEach(m=>m.dispose());
-  }};
-}
-
+// Soft flakes: a bright core that feathers out. fade thins the flakes toward the
+// rim and the top of each fall so the zone has no visible cylinder edge.
 const snowVert=`
 attribute float size;
 attribute float bounced;
+attribute float fade;
 varying float vBounce;
-varying float vFog;
+varying float vAlpha;
 uniform float pixelHeight;
 void main(){
   vec4 mv=modelViewMatrix*vec4(position,1.);
   gl_Position=projectionMatrix*mv;
-  gl_PointSize=clamp(size*pixelHeight/max(.10,-mv.z),1.8,18.);
+  float px=size*pixelHeight/max(.10,-mv.z);
+  gl_PointSize=clamp(px,2.5,12.);
   vBounce=bounced;
-  vFog=smoothstep(31.,65.,-mv.z);
+  // Flakes smaller than the 2.5 px floor fade instead of all looking the same size.
+  vAlpha=fade*clamp(px/2.5,.5,1.)*(1.-.3*smoothstep(31.,65.,-mv.z));
 }`;
 const snowFrag=`
 varying float vBounce;
-varying float vFog;
+varying float vAlpha;
 void main(){
-  vec2 q=gl_PointCoord-.5;
-  float a=length(q);
-  float mask=1.-smoothstep(.26,.50,a);
-  if(mask<.02)discard;
-  vec3 color=mix(vec3(.84,.91,1.),vec3(1.,.88,.72),vBounce);
-  gl_FragColor=vec4(color,mask*(.90-vFog*.3));
+  float a=length(gl_PointCoord-.5)*2.;
+  float mask=min(1.,1.25*exp(-a*a*2.2))*(1.-smoothstep(.8,1.,a));
+  if(mask*vAlpha<.02)discard;
+  vec3 color=mix(vec3(.9,.95,1.),vec3(1.,.9,.76),vBounce);
+  gl_FragColor=vec4(color,mask*vAlpha);
   #include <colorspace_fragment>
 }`;
 
@@ -158,10 +47,12 @@ export class SnowField {
     this.pos=new Float32Array(this.capacity*3);
     this.sizes=new Float32Array(this.capacity);
     this.bounced=new Float32Array(this.capacity);
+    this.fade=new Float32Array(this.capacity);
     this.geo=new T.BufferGeometry();
     this.geo.setAttribute('position',new T.BufferAttribute(this.pos,3).setUsage(T.DynamicDrawUsage));
     this.geo.setAttribute('size',new T.BufferAttribute(this.sizes,1).setUsage(T.DynamicDrawUsage));
     this.geo.setAttribute('bounced',new T.BufferAttribute(this.bounced,1).setUsage(T.DynamicDrawUsage));
+    this.geo.setAttribute('fade',new T.BufferAttribute(this.fade,1).setUsage(T.DynamicDrawUsage));
     this.geo.setDrawRange(0,0);
     const mat=new T.ShaderMaterial({
       uniforms:{pixelHeight:{value:720}},vertexShader:snowVert,fragmentShader:snowFrag,
@@ -189,7 +80,7 @@ export class SnowField {
     flake.y=initial?zone.floor+.14+r()*(zone.top-zone.floor-.14):zone.top-r()*.07*(zone.top-zone.floor);
     flake.z=zone.z+Math.sin(angle)*d;
     flake.speed=.59+r()*1.59;flake.phase=r()*tau;
-    flake.size=.033+r()**1.3*.112;
+    flake.size=.03+r()**1.5*.085;
     flake.kick=0;flake.vx=0;flake.vy=0;flake.vz=0;
   }
   resize(height){this.points.material.uniforms.pixelHeight.value=height*.85;}
@@ -256,6 +147,8 @@ export class SnowField {
       this.pos[i]=f.x;this.pos[i+1]=f.y;this.pos[i+2]=f.z;
       this.sizes[index]=f.size*(f.kick>0?1.23:1);
       this.bounced[index]=f.kick>0?Math.min(f.kick*1.6,1):0;
+      const rim=1-Math.hypot(f.x-zone.x,f.z-zone.z)/zone.radius;
+      this.fade[index]=f.kick>0?1:Math.min(1,Math.max(0,rim*3.2),(zone.top-f.y)/1.4);
       index++;
     }
     this.geo.setDrawRange(0,index);

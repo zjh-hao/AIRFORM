@@ -518,6 +518,7 @@ def main():
     parser.add_argument('--probe', action='store_true')
     parser.add_argument('--open-browser', action='store_true')
     parser.add_argument('--open-scene', action='store_true', help='Open the Sakuramachi scene on this server')
+    parser.add_argument('--open-menu', action='store_true', help='Open the AIRFORM scene selector on port 4297')
     parser.add_argument('--frames', type=int, default=30)
     parser.add_argument('--report', type=Path)
     args = parser.parse_args()
@@ -539,21 +540,27 @@ def main():
         parser.error('Build the frontend first: npm --prefix web run build')
     manager = CaptureManager(partial(IsolatedAstra, **options), tracked=True)
     port = args.port
+    if args.open_menu and port != 4297:
+        parser.error('AIRFORM.html requires --port 4297')
     entry = '/scene/' if args.open_scene else '/'
     url = f'http://127.0.0.1:{port}{entry}?input=astra'
+    open_page = args.open_browser or args.open_scene or args.open_menu
+    # The server has already bound its socket (or been verified below) when
+    # the menu opens. No protocol handler or file-to-HTTP probe is required.
+    page_url = (ROOT / 'AIRFORM.html').as_uri() + '#running' if args.open_menu else url
     try:
         server = WorkshopServer(('127.0.0.1', port), handler_for(manager, DIST, port))
     except OSError:
-        if not (args.open_browser or args.open_scene) or not experiment_is_running(port):
+        if not open_page or not experiment_is_running(port):
             raise
-        webbrowser.open(url)
+        webbrowser.open(page_url)
         return
     print(f'AIRFORM Astra Python: {url} (camera opens only after Start)', flush=True)
     if SCENE_DIR.is_dir():
         print(f'AIRFORM Sakuramachi: http://127.0.0.1:{port}/scene/?input=astra', flush=True)
     threading.Thread(target=get_sketch_recognizer().status, name='sketch-warmup', daemon=True).start()
-    if args.open_browser or args.open_scene:
-        webbrowser.open(url)
+    if open_page:
+        webbrowser.open(page_url)
     try:
         server.serve_forever(poll_interval=.2)
     except KeyboardInterrupt:

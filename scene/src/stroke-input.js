@@ -2,7 +2,7 @@ import {Vector3,Matrix4} from 'three';
 
 const tools=new Set([
   'sun','moon','star','cloud','lightning','snow','snowflake','umbrella',
-  'flower','butterfly','heart','crown','sign','letter','glyph',
+  'flower','butterfly','crown','sign','letter','glyph',
   'sphere','cube','pyramid','diamond','hexagon','house','tree','smiley','hourglass'
 ]);
 let adapters=0;
@@ -18,7 +18,7 @@ export function astraToTown(pointMm,cameraWorld,rig={}){
 }
 
 /**
- * The caller supplies seven-label recognition and a capture-time camera.
+ * The caller supplies sketch recognition and a capture-time camera.
  * begin() returns an opaque token. Calling end(token) twice joins the first result.
  */
 export function createStrokeInput(applyEffect,recognize) {
@@ -64,14 +64,14 @@ export function createStrokeInput(applyEffect,recognize) {
       try{classification=await recognize(projected,token.id);}
       catch{return {ok:false,reason:'recognition-error'};}
       if(stroke.epoch!==epoch)return {ok:false,reason:'stale-stroke'};
-      const rawKind=classification?.kind;
+      const rawKind=classification?.kind==='pattern'?classification.type:classification?.kind;
       if(!tools.has(rawKind))return {ok:false,reason:'unknown-shape'};
       const kind=rawKind==='snowflake'?'snow':rawKind;
       return applyEffect({
         kind,position:kind==='lightning'?endpoint:center,
         direction,scale:classification.scale,
         text:classification.text??classification.char,
-        shapeType:classification.shapeType,
+        shapeType:classification.shapeType,fromSketch:true,
         requestId:token.id
       });
     });

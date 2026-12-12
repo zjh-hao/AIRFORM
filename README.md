@@ -6,7 +6,9 @@
 
 1. 克隆本仓库，按 [requirement.md](requirement.md) 安装 Python 3.12 x64、Node.js 24（含 npm），并准备 Edge 或 Chrome。Astra 用户另装匹配的 OpenNI2 x64 驱动与插件。
 2. 双击 [setup/install.cmd](setup/install.cmd) 完成一次性安装。
-3. 双击根目录的 **[AIRFORM.html](AIRFORM.html)** 进入樱町绘境。本机服务关闭时点「启动 AIRFORM v11」，按浏览器提示允许打开。进入场景后点「Astra 隔空」启用深度相机。点「返回工坊」可使用特效工坊及其普通摄像头模式。
+3. 双击根目录的 **[AIRFORM.html](AIRFORM.html)**，选择「进入樱町」或「进入镜湖」。本机服务关闭时点「启动 AIRFORM v11」，按浏览器提示允许打开。进入场景后点「Astra 隔空」启用深度相机。点「返回工坊」可使用特效工坊及其普通摄像头模式。
+
+如果浏览器没有响应启动链接，双击同一目录的 **[AIRFORM.cmd](AIRFORM.cmd)**。它会直接启动或复用 4297 端口的 AIRFORM 服务，再打开场景选择页。新启动的服务需要保留命令窗口，关闭窗口即可停止服务。
 
 ## 空间绘画与掌上全息
 

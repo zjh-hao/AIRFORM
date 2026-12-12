@@ -1,4 +1,4 @@
-import { sketchExamples } from './sketch-examples.js';
+import { examplesFor } from './sketch-examples.js';
 import { installGestureLessons } from './gesture-lessons.js';
 
 function sketchPad(strokes, instruction) {
@@ -26,12 +26,14 @@ function sketchPad(strokes, instruction) {
   return canvas;
 }
 
-export function installGestureGuide(placeExample) {
+export function installGestureGuide(placeExample, style) {
+  const sketchExamples = examplesFor(style);
   const guide = document.querySelector('#gesture-guide');
   installGestureLessons(guide);
   const catalog = guide.querySelector('#sketch-cards');
   const switches = guide.querySelectorAll('[data-guide]');
-  const groups = [['天气',7],['魔法',11],['水晶与字牌',sketchExamples.length]];
+  const startOf = kind => sketchExamples.findIndex(([key]) => key === kind);
+  const groups = [['天气',startOf('flower')],['魔法',startOf('sphere')],['召唤与造物',startOf('letter')],['字牌',sketchExamples.length]];
   let start = 0;
   for (const [group,end] of groups) {
     const heading = document.createElement('h3');

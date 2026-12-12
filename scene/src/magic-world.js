@@ -1,7 +1,15 @@
 import * as T from 'three';
-import { CRYSTAL_FACE_LAYER } from './station/core/renderer.js';
+import { TAU } from './fx/forms.js';
+import { makeFish, placeTrout, troutRadius } from './fx/fish.js';
+import { makeLantern } from './fx/lanterns.js';
+import { makeBird } from './fx/birds.js';
+import { makeTree } from './fx/trees.js';
+import { makeCottage, makeSmiley } from './fx/keepsakes.js';
+import { makeCrown } from './fx/crown.js';
+import { makeCrystal } from './fx/crystals.js';
+import { makeFlower } from './fx/flowers.js';
+import { makeButterfly } from './fx/butterflies.js';
 
-const TAU = Math.PI * 2;
 const WORK_A = new T.Vector3();
 const WORK_B = new T.Vector3();
 const RIGHT_VEC = new T.Vector3();
@@ -9,62 +17,16 @@ const UP_AXIS = new T.Vector3(0, 1, 0);
 
 function disposeObject(root) {
   if (!root) return;
-  const textures = new Set();
+  const textures = new Set(), geometries = new Set(), materials = new Set();
   root.traverse((obj) => {
-    if (obj.geometry) obj.geometry.dispose();
+    if (obj.geometry) geometries.add(obj.geometry);
     const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
     for (const mat of mats) {
       if (mat.map && mat.map.userData?.ownedByMagic) textures.add(mat.map);
-      mat.dispose();
+      materials.add(mat);
     }
   });
-  for (const tex of textures) tex.dispose();
-}
-
-function makeHeartGeometry() {
-  const s = new T.Shape();
-  s.moveTo(0, -0.34);
-  s.bezierCurveTo(0.05, -0.26, 0.42, -0.02, 0.42, 0.22);
-  s.bezierCurveTo(0.42, 0.44, 0.14, 0.48, 0, 0.26);
-  s.bezierCurveTo(-0.14, 0.48, -0.42, 0.44, -0.42, 0.22);
-  s.bezierCurveTo(-0.42, -0.02, -0.05, -0.26, 0, -0.34);
-  const g = new T.ExtrudeGeometry(s, {
-    steps: 1,
-    depth: 0.14,
-    bevelEnabled: true,
-    bevelThickness: 0.06,
-    bevelSize: 0.05,
-    bevelSegments: 2,
-  });
-  g.center();
-  return g;
-}
-
-function makeWingGeometry() {
-  const s = new T.Shape();
-  s.moveTo(0, 0.04);
-  s.bezierCurveTo(0.18, 0.42, 0.56, 0.36, 0.52, 0.08);
-  s.bezierCurveTo(0.48, -0.05, 0.24, -0.04, 0.18, -0.08);
-  s.bezierCurveTo(0.36, -0.14, 0.38, -0.38, 0.12, -0.34);
-  s.bezierCurveTo(0.04, -0.32, 0.02, -0.14, 0, -0.08);
-  s.closePath();
-  return new T.ShapeGeometry(s, 8);
-}
-
-function makePetalGeometry() {
-  const s = new T.Shape();
-  s.moveTo(0, 0);
-  s.bezierCurveTo(0.14, 0.08, 0.17, 0.28, 0, 0.34);
-  s.bezierCurveTo(-0.17, 0.28, -0.14, 0.08, 0, 0);
-  const g = new T.ExtrudeGeometry(s, {
-    steps: 1,
-    depth: 0.025,
-    bevelEnabled: true,
-    bevelThickness: 0.012,
-    bevelSize: 0.012,
-    bevelSegments: 1,
-  });
-  return g;
+  for (const item of [...geometries,...materials,...textures]) item.dispose();
 }
 
 function makeRoundedSignPlate(w, h) {
@@ -174,6 +136,14 @@ export function createMagicChimes(thunderAudio) {
     const playSequence = () => {
       if (ac.state !== 'running' || isMuted()) return;
       switch (kind) {
+        case 'touch':
+          tone(ac, 1046.5, 0, 0.21, 'sine', 0.032);
+          tone(ac, 1568, 0.032, 0.27, 'sine', 0.017);
+          break;
+        case 'knock':
+          tone(ac, 392, 0, 0.13, 'triangle', 0.038);
+          tone(ac, 523.25, 0.085, 0.32, 'sine', 0.035);
+          break;
         case 'sun':
           [523.25, 659.25, 783.99, 987.77].forEach((f, i) => tone(ac, f, i * 0.055, 0.42, 'triangle', 0.065));
           break;
@@ -195,7 +165,6 @@ export function createMagicChimes(thunderAudio) {
         case 'butterfly':
           [523.25, 587.33, 659.25, 783.99, 1046.5].forEach((f, i) => tone(ac, f, i * 0.042, 0.34, 'sine', 0.052));
           break;
-        case 'heart':
         case 'crown':
         case 'sign':
         case 'glyph':
@@ -217,24 +186,23 @@ export function createMagicChimes(thunderAudio) {
   };
 }
 
-export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap }) {
+export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap, style, water }) {
   const root = new T.Group();
   root.name = 'MagicWorld';
   scene.add(root);
 
-  const heartGeo = makeHeartGeometry();
-  const wingGeo = makeWingGeometry();
-  const petalGeo = makePetalGeometry();
-  const signPlateGeo = makeRoundedSignPlate(0.92, 0.92);
-  signPlateGeo.computeBoundingBox();
-  const signFaceDepth = signPlateGeo.boundingBox.max.z + 0.001;
-
   const flowers = [];
   const butterflies = [];
-  const hearts = [];
   const crowns = [];
   const signs = [];
   const glyphs = [];
+  // A fixed light count avoids recompiling the whole town on every placement.
+  const lamps = Array.from({length:2}, () => {
+    const light = new T.PointLight('#ffad5e',0,5.4,2);
+    light.layers.enableAll();
+    root.add(light);
+    return light;
+  });
   const bursts = [];
 
   let clock = 0;
@@ -286,312 +254,46 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
   }
 
   function addFlower(position, scale = 1, id = ++seq) {
-    const g = new T.Group();
-    const gy = groundAt(position.x, position.z);
-    const anchor = new T.Vector3(position.x, Math.max(gy, position.y - 0.15), position.z);
-    // Keep flowers visually rooted near ground or planter height (within 1.8m above floor)
-    if (anchor.y - gy > 1.8) anchor.y = gy;
-    g.position.copy(anchor);
-
-    const stemMat = new T.MeshStandardMaterial({ color: '#4d9258', roughness: 0.8 });
-    const stem = new T.Mesh(new T.CylinderGeometry(0.032, 0.048, 0.68, 8), stemMat);
-    stem.position.y = 0.34;
-    g.add(stem);
-
-    for (const side of [-1, 1]) {
-      const leaf = new T.Mesh(new T.SphereGeometry(0.11, 8, 6), stemMat);
-      leaf.scale.set(1.6, 0.35, 0.8);
-      leaf.position.set(side * 0.14, 0.26, 0);
-      leaf.rotation.z = side * 0.42;
-      g.add(leaf);
-    }
-
-    const head = new T.Group();
-    head.position.y = 0.68;
-    const petalColor = id % 2 === 0 ? '#ff9ec0' : '#ffb8d2';
-    const petalMat = new T.MeshStandardMaterial({
-      color: petalColor,
-      emissive: '#ff6ca5',
-      emissiveIntensity: 0.28,
-      roughness: 0.5,
-      side: T.DoubleSide,
-    });
-    for (let i = 0; i < 5; i++) {
-      const pWrap = new T.Group();
-      pWrap.rotation.y = (i / 5) * TAU;
-      const petal = new T.Mesh(petalGeo, petalMat);
-      petal.rotation.x = -Math.PI * 0.36;
-      petal.position.z = 0.04;
-      pWrap.add(petal);
-      head.add(pWrap);
-    }
-
-    // Close the gaps between petal bases and recess the pistil below the rim.
-    const cupProfile = [
-      [0, -0.012], [0.055, -0.012], [0.095, 0.012], [0.105, 0.044],
-      [0.085, 0.094], [0.065, 0.086], [0.052, 0.059], [0, 0.059],
-    ].map(([r, y]) => new T.Vector2(r, y));
-    const cup = new T.Mesh(new T.LatheGeometry(cupProfile, 20), petalMat);
-    const centerMat = new T.MeshBasicMaterial({ color: '#ffe88a', toneMapped: false, fog: false });
-    const pistil = new T.Mesh(new T.SphereGeometry(0.058, 10, 8), centerMat);
-    pistil.scale.y = 0.48;
-    pistil.position.y = 0.061;
-    const glow = new T.Sprite(new T.SpriteMaterial({
-      map: glowMap,
-      color: '#ffbad6',
-      opacity: 0.55,
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-      fog: false,
-    }));
-    glow.scale.set(1.35, 1.35, 1);
-    glow.layers.set(1);
-    head.add(cup, pistil, glow);
-    g.add(head);
-
-    g.scale.setScalar(0.05);
-    spawnBurst(anchor.clone().add(new T.Vector3(0, 0.65 * scale, 0)), '#ffb3d1');
-
+    const anchor = position.clone();
+    anchor.y = groundAt(anchor.x,anchor.z);
+    const yaw = Math.atan2(camera.position.x-anchor.x,camera.position.z-anchor.z);
     const item = {
-      id,
-      kind: 'flower',
-      root: g,
-      anchor: anchor.clone(),
-      scale: T.MathUtils.clamp(scale, 0.65, 1.85),
-      born: clock,
-      phase: (id * 1.7) % TAU,
-      petalMat,
-      glow,
-      head,
+      ...makeFlower(style,yaw,id), id, kind:'flower', anchor,
+      scale:T.MathUtils.clamp(scale,0.65,1.85), born:clock, phase:(id*1.7)%TAU,
     };
-    pushLimited(flowers, item, 14);
+    item.root.position.copy(anchor);
+    item.root.scale.setScalar(0.05);
+    spawnBurst(anchor.clone().addScaledVector(UP_AXIS,0.72*item.scale),style.lake ? '#fff4c1' : '#ffb3d1');
+    pushLimited(flowers,item,14);
     return item;
   }
 
   function addButterfly(position, scale = 1, id = ++seq) {
-    const g = new T.Group();
-    const gy = groundAt(position.x, position.z);
-    const spawn = new T.Vector3(position.x, Math.max(gy + 0.9, position.y), position.z);
-    g.position.copy(spawn);
-
-    const bodyMat = new T.MeshStandardMaterial({ color: '#3b334f', roughness: 0.7 });
-    const body = new T.Mesh(new T.CapsuleGeometry(0.025, 0.24, 4, 8), bodyMat);
-    body.rotation.x = Math.PI / 2;
-    g.add(body);
-
-    const palettes = [
-      ['#ff94c2', '#ffd1e8'],
-      ['#72dcff', '#c9f3ff'],
-      ['#ffd27a', '#fff1b8'],
-      ['#c9a6ff', '#efe0ff'],
-    ];
-    const [baseCol, emissiveCol] = palettes[id % palettes.length];
-    const wingMat = new T.MeshBasicMaterial({
-      color: baseCol,
-      transparent: true,
-      opacity: 0.92,
-      side: T.DoubleSide,
-      toneMapped: false,
-      fog: false,
-    });
-    const wingR = new T.Group();
-    const meshR = new T.Mesh(wingGeo, wingMat);
-    meshR.rotation.x = -Math.PI / 2;
-    wingR.add(meshR);
-
-    const wingL = new T.Group();
-    const meshL = new T.Mesh(wingGeo, wingMat);
-    meshL.rotation.x = -Math.PI / 2;
-    meshL.scale.x = -1;
-    wingL.add(meshL);
-
-    const aura = new T.Sprite(new T.SpriteMaterial({
-      map: glowMap,
-      color: emissiveCol,
-      opacity: 0.45,
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-      fog: false,
-    }));
-    aura.scale.set(0.95, 0.95, 1);
-    aura.layers.set(1);
-
-    g.add(wingR, wingL, aura);
-    const s = T.MathUtils.clamp(scale, 0.65, 1.75);
-    g.scale.setScalar(s);
-    spawnBurst(spawn, baseCol);
-
+    const anchor = position.clone();
+    anchor.y = Math.max(groundAt(anchor.x,anchor.z)+0.9,anchor.y);
     const item = {
-      id,
-      kind: 'butterfly',
-      root: g,
-      anchor: spawn.clone(),
-      pos: spawn.clone(),
-      prevPos: spawn.clone(),
-      scale: s,
-      born: clock,
-      phase: (id * 2.13) % TAU,
-      wingL,
-      wingR,
-      flowerIndex: id,
+      ...makeButterfly(style,id), id, kind:'butterfly', anchor, roams:true,
+      pos:anchor.clone(), prevPos:anchor.clone(), flowerIndex:id,
+      scale:T.MathUtils.clamp(scale,0.65,1.75), born:clock, phase:(id*2.13)%TAU,
     };
-    pushLimited(butterflies, item, 10);
-    return item;
-  }
-
-  function addHeart(position, scale = 1, id = ++seq) {
-    const g = new T.Group();
-    const gy = groundAt(position.x, position.z);
-    const anchor = new T.Vector3(position.x, Math.max(gy + 0.8, position.y), position.z);
-    g.position.copy(anchor);
-
-    const mat = new T.MeshStandardMaterial({
-      color: '#ff527e',
-      emissive: '#ff2f6e',
-      emissiveIntensity: 0.42,
-      roughness: 0.35,
-      metalness: 0.08,
-    });
-    const mesh = new T.Mesh(heartGeo, mat);
-    g.add(mesh);
-
-    const glow = new T.Sprite(new T.SpriteMaterial({
-      map: glowMap,
-      color: '#ff8cb3',
-      opacity: 0.5,
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-      fog: false,
-    }));
-    glow.scale.set(1.85, 1.85, 1);
-    glow.layers.set(1);
-    g.add(glow);
-
-    const sparksCount = 10;
-    const sparkPos = new Float32Array(sparksCount * 3);
-    const sparksGeo = new T.BufferGeometry();
-    sparksGeo.setAttribute('position', new T.BufferAttribute(sparkPos, 3));
-    const sparks = new T.Points(sparksGeo, new T.PointsMaterial({
-      map: glowMap,
-      color: '#ffd0e2',
-      size: 0.24,
-      transparent: true,
-      opacity: 0.85,
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-      fog: false,
-    }));
-    sparks.layers.set(1);
-    sparks.frustumCulled = false;
-    g.add(sparks);
-
-    const s = T.MathUtils.clamp(scale, 0.7, 1.9);
-    g.scale.setScalar(s);
-    spawnBurst(anchor, '#ff6ea1');
-
-    const item = {
-      id,
-      kind: 'heart',
-      root: g,
-      mesh,
-      mat,
-      glow,
-      sparksGeo,
-      sparkPos,
-      anchor: anchor.clone(),
-      scale: s,
-      born: clock,
-      phase: (id * 1.37) % TAU,
-    };
-    pushLimited(hearts, item, 10);
+    item.root.position.copy(anchor);
+    item.root.scale.setScalar(item.scale);
+    spawnBurst(anchor,item.baseCol);
+    pushLimited(butterflies,item,10);
     return item;
   }
 
   function addCrown(position, scale = 1, id = ++seq) {
-    const g = new T.Group();
-    const gy = groundAt(position.x, position.z);
-    const anchor = new T.Vector3(position.x, Math.max(gy + 0.9, position.y), position.z);
-    g.position.copy(anchor);
-
-    const goldMat = new T.MeshStandardMaterial({
-      color: '#e7b85f',
-      emissive: '#ffaa2b',
-      emissiveIntensity: 0.12,
-      metalness: 0.28,
-      roughness: 0.55,
-    });
-    const bandProfile = [
-      [0.34, -0.09], [0.38, -0.09], [0.42, 0.09], [0.34, 0.09], [0.34, -0.09],
-    ].map(([r, y]) => new T.Vector2(r, y));
-    const bandMat = goldMat.clone();
-    bandMat.onBeforeCompile = (shader) => {
-      // The last quarter of LatheGeometry's profile UV runs down the hollow inner wall.
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying float vBandProfile;')
-        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvBandProfile = uv.y;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vBandProfile;')
-        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= 1.0 - 0.75 * smoothstep(0.75, 0.80, vBandProfile);');
-    };
-    const band = new T.Mesh(new T.LatheGeometry(bandProfile, 36), bandMat);
-    g.add(band);
-
-    const innerBand = new T.Mesh(new T.TorusGeometry(0.40, 0.04, 8, 24), goldMat);
-    innerBand.rotation.x = Math.PI / 2;
-    innerBand.position.y = -0.08;
-    g.add(innerBand);
-
-    const gemMats = ['#e98db2', '#8acdd0'].map(color => new T.MeshStandardMaterial({
-      color, emissive: color, emissiveIntensity: 0, roughness: 0.54,
-    }));
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * TAU;
-      const spike = new T.Mesh(new T.ConeGeometry(0.11, 0.38, 5), goldMat);
-      spike.scale.z = 0.2;
-      spike.position.set(Math.cos(a) * 0.402, 0.24, Math.sin(a) * 0.402);
-      spike.rotation.set(0.14, Math.PI / 2 - a, 0, 'YXZ');
-      g.add(spike);
-
-      const orb = new T.Mesh(new T.SphereGeometry(0.055, 8, 6), gemMats[i % gemMats.length]);
-      orb.position.set(Math.cos(a) * 0.41, 0.43, Math.sin(a) * 0.41);
-      g.add(orb);
-    }
-
-    const glow = new T.Sprite(new T.SpriteMaterial({
-      map: glowMap,
-      color: '#ffe296',
-      opacity: 0.44,
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-      fog: false,
-    }));
-    glow.scale.set(1.75, 1.75, 1);
-    glow.layers.set(1);
-    g.add(glow);
-
-    const s = T.MathUtils.clamp(scale, 0.7, 1.9);
-    g.scale.setScalar(s);
-    spawnBurst(anchor, '#ffe073');
-
+    const anchor = position.clone();
+    anchor.y = Math.max(groundAt(anchor.x,anchor.z)+0.9,anchor.y);
     const item = {
-      id,
-      kind: 'crown',
-      root: g,
-      goldMat,
-      bandMat,
-      gemMats,
-      glow,
-      anchor: anchor.clone(),
-      scale: s,
-      born: clock,
-      phase: (id * 1.1) % TAU,
+      ...makeCrown(style), id, kind:'crown', anchor,
+      scale:T.MathUtils.clamp(scale,0.7,1.9), born:clock, phase:(id*1.1)%TAU,
     };
-    pushLimited(crowns, item, 8);
+    item.root.position.copy(anchor);
+    item.root.scale.setScalar(item.scale);
+    spawnBurst(anchor,'#ffe073');
+    pushLimited(crowns,item,8);
     return item;
   }
 
@@ -614,6 +316,9 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
     }
     g.position.copy(anchor);
 
+    const signPlateGeo = makeRoundedSignPlate(0.92, 0.92);
+    signPlateGeo.computeBoundingBox();
+    const signFaceDepth = signPlateGeo.boundingBox.max.z + 0.001;
     const plateMat = new T.MeshStandardMaterial({
       color: '#1f263b',
       emissive: '#22385e',
@@ -666,103 +371,138 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
     return item;
   }
 
-  function makeCrystalGeometry(shapeType) {
+  function addGlyph(position, shapeType = 'diamond', scale = 1, id = ++seq) {
+    const anchor = position.clone();
+    const gy = groundAt(anchor.x,anchor.z);
+    scale = T.MathUtils.clamp(scale,0.7,1.85);
+    const swims = shapeType === 'sphere' && water && placeTrout(anchor,scale,camera,water,groundAt);
+    if (shapeType === 'tree') anchor.y = gy;
+    else if (shapeType === 'house') anchor.y = gy + 0.354*scale;
+    else if (!swims) anchor.y = Math.max(gy+0.85,anchor.y);
+    let model;
     switch (shapeType) {
-      case 'sphere': return new T.IcosahedronGeometry(0.42, 2);
-      case 'cube': return new T.BoxGeometry(0.68, 0.68, 0.68);
-      case 'pyramid': {
-        const cone = new T.ConeGeometry(0.46, 0.72, 4);
-        const geo = cone.toNonIndexed();
-        cone.dispose();
-        geo.computeVertexNormals();
-        return geo;
-      }
-      case 'diamond': return new T.OctahedronGeometry(0.46, 0);
-      case 'hexagon': return new T.CylinderGeometry(0.44, 0.44, 0.24, 6).rotateX(Math.PI / 2);
-      case 'house': return new T.CylinderGeometry(0.44, 0.48, 0.64, 5);
-      case 'tree': return new T.ConeGeometry(0.44, 0.86, 7);
-      case 'hourglass': return new T.OctahedronGeometry(0.42, 0);
-      case 'smiley':
-      default: return new T.DodecahedronGeometry(0.42, 0);
+      case 'sphere': model = makeFish(style,id); break;
+      case 'cube': model = makeLantern(style,glowMap); break;
+      case 'pyramid': model = makeBird(style); break;
+      case 'tree': model = makeTree(style,id); break;
+      case 'house': model = makeCottage(style); break;
+      case 'smiley': model = makeSmiley(style); break;
+      default: model = makeCrystal(style,shapeType);
     }
+    // Keep the recognizer's shape keys for compatibility with existing sketches.
+    const group = new T.Group();
+    group.name = model.root.name;
+    group.add(model.root);
+    const item = {
+      ...model, model:model.root, root:group, id, kind:'glyph', shapeType, anchor, born:clock,
+      yaw:Math.atan2(camera.position.x-anchor.x,camera.position.z-anchor.z),
+      scale, phase:(id*1.4)%TAU, orbit:0, travel:0, swims,
+      roams:shapeType === 'sphere' || shapeType === 'pyramid',
+    };
+    group.position.copy(anchor);
+    group.rotation.y = item.yaw;
+    group.scale.setScalar(item.scale);
+    spawnBurst(anchor,item.color);
+    pushLimited(glyphs,item,12);
+    return item;
   }
 
-  function addGlyph(position, shapeType = 'diamond', scale = 1, id = ++seq) {
-    const g = new T.Group();
-    const gy = groundAt(position.x, position.z);
-    const anchor = new T.Vector3(position.x, Math.max(gy + 0.85, position.y), position.z);
-    g.position.copy(anchor);
-
-    const colors = {
-      sphere: '#7ce8ff',
-      cube: '#86ffc9',
-      pyramid: '#ffe07d',
-      diamond: '#b7f5ff',
-      hexagon: '#bca8ff',
-      house: '#ffc29e',
-      tree: '#93f2a8',
-      smiley: '#ffe88a',
-      hourglass: '#d2b4ff',
-    };
-    const col = colors[shapeType] || '#9be7ff';
-    const geo = makeCrystalGeometry(shapeType);
-    const mat = new T.MeshStandardMaterial({
-      color: col,
-      emissive: col,
-      emissiveIntensity: 0.34,
-      roughness: 0.25,
-      metalness: 0.18,
-      transparent: true,
-      opacity: 0.82,
-      // Preserve the colour pass's occlusion when crystal faces intersect.
-      depthWrite: true,
-    });
-    let wire;
-    if (shapeType !== 'sphere') {
-      const edges = new T.EdgesGeometry(geo);
-      geo.computeBoundingSphere();
-      // Sort the wire and face at the same depth, with the wire drawn first.
-      edges.boundingSphere = geo.boundingSphere.clone();
-      wire = new T.LineSegments(
-        edges,
-        new T.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.68, toneMapped: false, fog: false })
-      );
-      wire.layers.set(1);
+  function stepSummons(dt,time,night) {
+    const lit = [];
+    water?.clearWakes();
+    for (const gl of glyphs) {
+      const age = Math.max(0,time-gl.born);
+      const {root:g,anchor,shapeType:kind,phase,scale,response} = gl;
+      const heat=response?.heat ?? 0;
+      g.position.copy(anchor);
+      if (kind === 'tree' || kind === 'house') {
+        g.rotation.y = gl.yaw;
+        if (kind === 'house') {
+          gl.windowLight = Math.max(night,gl.held ? 1 : response ? 1-T.MathUtils.smoothstep(response.age,1.6,3.4) : 0);
+          if (gl.windowLight>0.12) lit.push(gl);
+          if (water && groundAt(anchor.x,anchor.z)<=0 && water.isWet(anchor.x,anchor.z)) {
+            g.position.y += water.surface(anchor.x,anchor.z);
+          }
+        }
+      } else if (gl.roams && !gl.held) {
+        gl.orbit += dt*(1+heat*1.2);
+        gl.travel += dt;
+        const bird = kind === 'pyramid';
+        // Draw a compact ellipse about the sketch. Birds widen their turn
+        // around a nearby summoned tree. A drag re-centres the path.
+        let tree, best = 5.5**2;
+        if (bird) for (const other of glyphs) {
+          if (other.shapeType !== 'tree') continue;
+          const d = other.anchor.distanceToSquared(anchor);
+          if (d < best) {best=d; tree=other;}
+        }
+        gl.center ??= anchor.clone();
+        WORK_A.copy(tree ? tree.anchor : anchor);
+        if (tree) WORK_A.y += 2.45*tree.scale;
+        gl.center.lerp(WORK_A,1-Math.exp(-dt*1.6));
+        const a = gl.orbit*(bird ? 1.02 : 1.16);
+        const ease = T.MathUtils.smoothstep(gl.travel,0,0.8);
+        const radius = gl.swims ? (gl.swimRadius ??= troutRadius(anchor,scale,water,groundAt))
+          : (bird ? 1.32 : 0.76)*scale;
+        const r = radius*ease;
+        g.position.copy(gl.center);
+        // Carry a moving release into the new orbit. Over water the glide
+        // shares the same bank-safe radius as the rest of the circuit.
+        if (response?.released!=null && gl.travel<0.8) {
+          WORK_B.copy(response.velocity).multiplyScalar(gl.travel*(1-ease));
+          if (gl.swims) WORK_B.clampLength(0,radius*(1-ease)*0.63);
+          g.position.add(WORK_B);
+        }
+        g.position.x += r*Math.sin(a);
+        g.position.z += r*0.63*Math.cos(a);
+        g.position.y += (bird ? 0.21 : 0.08)*Math.sin(2*a)*ease;
+        if (bird) g.position.y+=heat*0.64*Math.min(1,(response?.age??0)*5);
+        const {x,z} = g.position;
+        if (gl.swims) {
+          const breach = Math.max(0,Math.sin(a*1.6))**6;
+          g.position.y = T.MathUtils.lerp(anchor.y,water.surface(x,z)+(0.054+0.38*breach)*scale,ease);
+          if (breach < 0.55 && g.position.y<0.2*scale) water.wake(x,z,scale);
+        } else {
+          g.position.y = Math.max(g.position.y,groundAt(x,z)+0.53*scale);
+        }
+        g.rotation.set(bird ? -0.35 : -0.12, Math.atan2(0.63*Math.sin(a),Math.cos(a)),
+          0.13*Math.cos(2*a),'YZX');
+      } else if (gl.roams) {
+        if (gl.swims && g.position.y<0.2*scale) water.wake(g.position.x,g.position.z,scale);
+        const v=response?.velocity;
+        if (v && Math.hypot(v.x,v.z)>0.25) {
+          const d=Math.atan2(-v.z,v.x)-g.rotation.y;
+          g.rotation.y+=Math.atan2(Math.sin(d),Math.cos(d))*(1-Math.exp(-dt*10));
+        }
+      } else {
+        g.position.y += Math.sin(time*1.55+phase)*0.1;
+        const front = ['smiley','hexagon','cube'].includes(kind);
+        g.rotation.y = gl.yaw + (front ? 0.38*Math.sin(age*0.86) : age*0.52);
+        g.rotation.x = Math.sin(time*0.5+phase)*0.08;
+        if (kind === 'cube') lit.push(gl);
+        if (gl.mat) {
+          gl.mat.emissiveIntensity = (style.lake ? 0.11 : 0.22)+night*0.36+heat*1.1;
+          g.rotation.y += TAU*T.MathUtils.smoothstep(response?.age??0,0,0.92);
+        }
+      }
+      if (gl.roams) gl.extraBeat=(gl.extraBeat??0)+heat*dt*1.7;
+      gl.animate?.(age+(gl.extraBeat??0),gl.windowLight??night,response);
     }
-    const body = new T.Mesh(geo, mat);
-    body.layers.set(CRYSTAL_FACE_LAYER);
-    g.add(body);
-    if (wire) g.add(wire);
-    const glow = new T.Sprite(new T.SpriteMaterial({
-      map: glowMap,
-      color: col,
-      opacity: 0.36,
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-      fog: false,
-    }));
-    glow.scale.set(1.5, 1.5, 1);
-    glow.layers.set(1);
-
-    g.add(glow);
-    const s = T.MathUtils.clamp(scale, 0.7, 1.85);
-    g.scale.setScalar(s);
-    spawnBurst(anchor, col);
-
-    const item = {
-      id,
-      kind: 'glyph',
-      shapeType,
-      root: g,
-      mat,
-      anchor: anchor.clone(),
-      scale: s,
-      born: clock,
-      phase: (id * 1.4) % TAU,
-    };
-    pushLimited(glyphs, item, 12);
-    return item;
+    lit.sort((a,b) => a.anchor.distanceToSquared(camera.position)-b.anchor.distanceToSquared(camera.position));
+    lamps.forEach((light,i) => {
+      const lamp = lit[i];
+      light.intensity = lamp ? (1.2+night*3.8)*(1+0.024*Math.sin(time*11+lamp.phase))*lamp.scale**2 : 0;
+      if (lamp) {
+        light.intensity *= 1+1.35*(lamp.response?.heat??0);
+        light.position.copy(lamp.root.position);
+        if (lamp.shapeType === 'house') {
+          light.position.y -= 0.095*lamp.scale;
+          light.position.x += 0.54*Math.sin(lamp.root.rotation.y)*lamp.scale;
+          light.position.z += 0.54*Math.cos(lamp.root.rotation.y)*lamp.scale;
+          light.intensity *= 0.105*lamp.windowLight;
+        }
+      }
+    });
   }
 
   function step(dt, time, daylight = 1) {
@@ -789,30 +529,44 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
       b.mat.opacity = (1 - b.age / b.life) ** 1.4;
     }
 
+    let favorite=null;
     for (const f of flowers) {
       const age = Math.max(0, time - f.born);
       const pop = Math.min(1, age * 3.2);
       const ease = 1 - (1 - pop) ** 3;
       f.root.scale.setScalar(f.scale * Math.max(0.05, ease));
       f.root.position.copy(f.anchor);
-      f.head.rotation.z = Math.sin(time * 1.7 + f.phase) * 0.08;
+      if (f.response && (!favorite || f.touchedAt>favorite.touchedAt)) favorite=f;
+      f.head.rotation.z = Math.sin(time * 1.7 + f.phase) * 0.08 + 0.38*(f.response?.sway??0);
       f.head.rotation.x = Math.cos(time * 1.3 + f.phase) * 0.06;
-      f.petalMat.emissiveIntensity = 0.22 + night * 0.62;
-      f.glow.material.opacity = 0.35 + night * 0.45 + 0.1 * Math.sin(time * 2.2 + f.phase);
+      f.petalMat.emissiveIntensity = (style.lake ? 0.035 : 0.1) + night*0.35 + (f.response?.heat??0)*0.45;
+      for (let i=0; i<f.petals.length; i++) {
+        f.petals[i].morphTargetInfluences[0] = 1-T.MathUtils.smoothstep(age,0.11+i*0.19,0.89+i*0.25);
+      }
     }
 
     for (const b of butterflies) {
-      const flap = Math.sin(time * 19.5 + b.phase);
-      b.wingL.rotation.z = flap * 0.92 + 0.18;
-      b.wingR.rotation.z = -flap * 0.92 - 0.18;
+      b.extraBeat=(b.extraBeat??0)+dt*14*(b.response?.heat??0);
+      const beat = time*(style.lake ? 23 : 17) + b.phase + Math.sin(time*3+b.phase)+b.extraBeat;
+      const glide = 0.65 + 0.35*Math.cos(time*3.14+b.phase);
+      for (const {pivot,side,hind} of b.wings) {
+        const flap = Math.sin(beat-(hind ? 0.32 : 0));
+        pivot.rotation.z = side*(0.37 + flap*glide*(hind ? 0.69 : 0.84));
+        pivot.rotation.y = side*Math.cos(beat)*0.055;
+      }
+      if (b.held) {
+        b.pos.copy(b.anchor);
+        b.root.position.copy(b.pos);
+        continue;
+      }
       b.prevPos.copy(b.pos);
       if (flowers.length > 0) {
         const slot = (Math.floor(time / 6.5) + b.flowerIndex) % flowers.length;
-        const target = flowers[slot];
+        const target = favorite ?? flowers[slot];
         const a = time * 1.35 + b.phase;
         WORK_A.set(
           target.anchor.x + Math.cos(a) * 0.85,
-          target.anchor.y + 0.88 + Math.sin(a * 2.0) * 0.22,
+          target.anchor.y + 0.78*target.scale + 0.34 + Math.sin(a * 2.0) * 0.22,
           target.anchor.z + Math.sin(a) * 0.85
         );
       } else {
@@ -823,68 +577,39 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
           b.anchor.z + Math.sin(a * 2.0) * 0.55
         );
       }
+      WORK_A.y+=(b.response?.heat??0)*0.82;
       b.pos.lerp(WORK_A, 1 - Math.exp(-dt * 2.6));
       b.root.position.copy(b.pos);
       WORK_B.copy(b.pos).sub(b.prevPos);
       if (WORK_B.lengthSq() > 1e-7) {
-        WORK_B.y *= 0.35;
+        WORK_B.y = WORK_B.y*0.35 + WORK_B.length()*0.42;
         b.root.lookAt(b.pos.x + WORK_B.x, b.pos.y + WORK_B.y, b.pos.z + WORK_B.z);
+        b.root.rotateZ(Math.sin(time*2.3+b.phase)*0.38);
       }
-    }
-
-    for (const h of hearts) {
-      const cycle = ((time * 1.15 + h.phase) % 1);
-      const pulse = cycle < 0.14
-        ? Math.sin((cycle / 0.14) * Math.PI) * 0.14
-        : cycle > 0.22 && cycle < 0.36
-          ? Math.sin(((cycle - 0.22) / 0.14) * Math.PI) * 0.09
-          : 0;
-      h.root.scale.setScalar(h.scale * (1 + pulse));
-      h.root.position.set(h.anchor.x, h.anchor.y + Math.sin(time * 1.5 + h.phase) * 0.12, h.anchor.z);
-      h.root.rotation.y = Math.sin(time * 0.65 + h.phase) * 0.35;
-      h.mat.emissiveIntensity = 0.36 + pulse * 1.6 + night * 0.45;
-      h.glow.material.opacity = 0.35 + pulse * 1.4 + night * 0.35;
-      for (let i = 0; i < 10; i++) {
-        const p = ((time * 0.42 + i * 0.1 + h.phase) % 1);
-        const a = i * 2.399 + time * 0.4;
-        h.sparkPos[i * 3] = Math.cos(a) * (0.28 + p * 0.32);
-        h.sparkPos[i * 3 + 1] = -0.22 + p * 0.88;
-        h.sparkPos[i * 3 + 2] = Math.sin(a) * (0.28 + p * 0.32);
-      }
-      h.sparksGeo.attributes.position.needsUpdate = true;
     }
 
     for (const c of crowns) {
       c.root.position.set(c.anchor.x, c.anchor.y + Math.sin(time * 1.4 + c.phase) * 0.11, c.anchor.z);
-      c.root.rotation.y = time * 0.72 + c.phase;
-      c.goldMat.emissiveIntensity = 0.12 + night * 0.16;
-      c.bandMat.emissiveIntensity = c.goldMat.emissiveIntensity;
-      for (const gemMat of c.gemMats) gemMat.emissiveIntensity = night * 0.44;
-      // Keep the billboard behind the entire crown at every viewing angle.
-      camera.getWorldDirection(c.glow.position).applyAxisAngle(UP_AXIS, -c.root.rotation.y).multiplyScalar(0.68);
-      c.glow.material.opacity = 0.34 + night * 0.35 + 0.08 * Math.sin(time * 2.5 + c.phase);
+      c.root.rotation.y = time * 0.72 + c.phase + TAU*T.MathUtils.smoothstep(c.response?.age??0,0,0.9);
+      c.metal.emissiveIntensity = (style.lake ? 0.045 : 0.13) + night*0.16;
+      for (const gemMat of c.gemMats) gemMat.emissiveIntensity = 0.24 + night*0.38 + (c.response?.heat??0);
     }
 
     for (const s of signs) {
       s.root.position.set(s.anchor.x, s.anchor.y + Math.sin(time * 1.85 + s.phase) * 0.09, s.anchor.z);
-      s.plateMat.emissiveIntensity = 0.35 + night * 0.45;
+      s.plateMat.emissiveIntensity = 0.35 + night * 0.45 + (s.response?.heat??0)*1.6;
     }
 
-    for (const gl of glyphs) {
-      gl.root.position.set(gl.anchor.x, gl.anchor.y + Math.sin(time * 1.55 + gl.phase) * 0.1, gl.anchor.z);
-      gl.root.rotation.y = time * 0.65 + gl.phase;
-      gl.root.rotation.x = Math.sin(time * 0.5 + gl.phase) * 0.14;
-      gl.mat.emissiveIntensity = 0.28 + night * 0.48;
-    }
+    stepSummons(dt,time,night);
   }
 
   function nearestMovable(rayOrigin, rayDir, maxDist = 2.1) {
     let best = null;
     let bestSq = maxDist * maxDist;
-    const collections = [hearts, crowns, signs, flowers, glyphs];
+    const collections = [crowns, signs, flowers, glyphs, butterflies];
     for (const list of collections) {
       for (const item of list) {
-        WORK_A.copy(item.anchor).sub(rayOrigin);
+        WORK_A.copy(item.roams ? item.root.position : item.anchor).sub(rayOrigin);
         const along = WORK_A.dot(rayDir);
         if (along < 0.2) continue;
         const offSq = WORK_A.addScaledVector(rayDir, -along).lengthSq();
@@ -899,16 +624,44 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
   }
 
   function forEachMovable(visit) {
-    for (const collection of [hearts,crowns,signs,flowers,glyphs]) {
+    for (const collection of [crowns,signs,flowers,glyphs,butterflies]) {
       for (const item of collection) visit(item);
     }
   }
 
+  function holdMovable(item, held) {
+    // The palm can stay still for several seconds without a move event.
+    // Start a fresh orbit only after the actual release or tracking loss.
+    item.anchor.copy(item.root.position);
+    item.pos?.copy(item.anchor);
+    item.center?.copy(item.anchor);
+    item.travel = 0;
+    const v=item.response?.velocity;
+    if (!held && item.kind==='glyph' && v && Math.hypot(v.x,v.z)>0.25) {
+      item.orbit=Math.atan2(-v.z/0.63,v.x)/(item.shapeType==='pyramid'?1.02:1.16);
+    }
+    if (!held && item.shapeType === 'sphere' && water) {
+      const {x,z} = item.anchor;
+      item.swims = groundAt(x,z)<=0 && water.isWet(x,z);
+      item.swimRadius = null;
+    }
+  }
+
   function moveMovable(item, newPos) {
-    if (!item || !newPos) return false;
+    if (item?.root.parent!==root || !newPos) return false;
     const gy = groundAt(newPos.x, newPos.z);
-    if (item.kind === 'flower') {
+    if (item.kind === 'flower' || item.shapeType === 'tree') {
       item.anchor.set(newPos.x, gy, newPos.z);
+    } else if (item.shapeType === 'house') {
+      item.anchor.set(newPos.x,gy+0.354*item.scale,newPos.z);
+    } else if (item.roams) {
+      const wet = item.shapeType === 'sphere' && water && gy<=0 && water.isWet(newPos.x,newPos.z);
+      item.anchor.set(newPos.x, Math.max(wet ? 0 : gy+0.53*item.scale,newPos.y), newPos.z);
+      item.swims = wet;
+      item.pos?.copy(item.anchor);
+      item.swimRadius = null;
+      item.center?.copy(item.anchor);
+      item.travel = 0;
     } else {
       item.anchor.set(newPos.x, Math.max(gy + 0.55, newPos.y), newPos.z);
     }
@@ -920,7 +673,7 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
   }
 
   function reset() {
-    for (const list of [flowers, butterflies, hearts, crowns, signs, glyphs]) {
+    for (const list of [flowers, butterflies, crowns, signs, glyphs]) {
       for (const item of list.splice(0)) {
         root.remove(item.root);
         disposeObject(item.root);
@@ -931,6 +684,8 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
       b.geo.dispose();
       b.mat.dispose();
     }
+    for (const light of lamps) light.intensity = 0;
+    water?.clearWakes();
     lastSign = null;
   }
 
@@ -938,7 +693,6 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
     return {
       flowers: flowers.length,
       butterflies: butterflies.length,
-      hearts: hearts.length,
       crowns: crowns.length,
       signs: signs.map((s) => s.label),
       glyphs: glyphs.length,
@@ -949,12 +703,12 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap })
     spawnBurst,
     addFlower,
     addButterfly,
-    addHeart,
     addCrown,
     addSign,
     addGlyph,
     nearestMovable,
     forEachMovable,
+    holdMovable,
     moveMovable,
     step,
     reset,

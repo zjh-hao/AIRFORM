@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="./src/style.css">
   <link rel="stylesheet" href="./assets/station-fonts/fonts.css">
   <script type="importmap">{"imports":{"three":"./vendor/three-r170/build/three.module.js","three/addons/":"./vendor/three-r170/addons/"}}</script>
+  <script>/* Opened by double-click: modules cannot load from file://, so say how to start it. */if(location.protocol==="file:")addEventListener("DOMContentLoaded",()=>{const f=document.getElementById("fatal"),a=document.createElement("a");document.getElementById("loadlabel").hidden=true;a.href="../AIRFORM.html";a.textContent="AIRFORM.html";a.style.color="#ffd9a8";f.append("直接双击网页文件无法载入场景。请双击 AIRFORM 文件夹里的 ",a,"，或 scene 文件夹里的「启动樱町.cmd」，进入后点「去镜湖」/「去樱町」切换场景。");f.hidden=false;});</script>
   <title>AIRFORM · 樱町绘境</title>
 </head>
 <body>
@@ -25,6 +26,7 @@
       <button id="hud-toggle" title="实景骨架与深度监控（V）" aria-pressed="false">深度监控</button>
       <button id="home" title="回花店（R）">回花店</button><button id="reset" title="清空天气与魔法（Delete）">重置</button>
       <button id="move" title="移动雨伞（M）">移伞</button><button id="mute" title="切换声音" aria-pressed="false">声音开</button><button id="hide" title="隐藏界面（H）">隐界面</button>
+      <a id="world-switch" class="world-link" href="./lake.html" title="切换到镜湖：林间湖泊、栈桥与小木屋">去镜湖</a>
       <a id="workshop-link" href="/?input=astra" hidden title="返回 AIRFORM 主工坊">返回工坊</a>
     </div>
     <div id="reticle" aria-hidden="true"></div>

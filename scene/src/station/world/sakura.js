@@ -73,7 +73,7 @@ export async function build(ctx) {
   root.add(B.group);
   ctx.addStatic(root);
 
-  ctx.services.sakura = { trees: published };
+  ctx.services.sakura = { trees: published, maps: { barkYoung: T.barkYoung, blossom: T.blossom } };
   ctx.sakuraStats = { ...stats, bases: B.tris };
   if (globalThis.process?.env?.SAKURA_DEBUG) {
     console.log('[sakura stats]', JSON.stringify(ctx.sakuraStats), 'trees', specs.length);

@@ -1,5 +1,6 @@
 import { getFingerMetrics } from './hand-metrics.js';
 import { GripMotion, palmSample } from './grip-motion.js';
+import { isMoonStroke } from './moon-stroke.js';
 import * as T from 'three';
 
 import { leftPenDown, sceneHandRoles, SKETCH_SETTLE_MS } from './two-hand-pen.js';
@@ -17,11 +18,10 @@ const DISPLAY_LABELS = Object.freeze({
   umbrella: '雨伞',
   flower: '花朵',
   butterfly: '蝴蝶',
-  heart: '爱心',
   crown: '皇冠',
-  sphere: '球体',
-  cube: '立方体',
-  pyramid: '四棱锥',
+  sphere: '游鱼',
+  cube: '提灯',
+  pyramid: '飞鸟',
   diamond: '菱钻',
   hexagon: '六边形',
   house: '小屋',
@@ -153,6 +153,7 @@ export function createAstraBridge({
   const grabAxes = new T.Quaternion(), contactOffset = new T.Vector3();
   let grabSpan = 0, grabAspect = 1, depthGain = 0;
   let hovered = null, lastHit = null, lastHitAt = -Infinity;
+  let touchTarget = null, touchSince = 0, touchFired = false;
   let rightVisible = false;
   const hoverBlue = new T.Color('#42abff'), grabYellow = new T.Color('#ffe04c');
   const cursorColor = new T.Color();
@@ -261,8 +262,10 @@ export function createAstraBridge({
   }
 
   function clearGrip() {
+    effects.holdMovable(grip.held,false);
     grip.reset();
     hovered = lastHit = null;
+    touchTarget = null;
     rightVisible = false;
     lastHitAt = -Infinity;
   }
@@ -287,18 +290,31 @@ export function createAstraBridge({
       root.position.copy(worldPos);
       const s = T.MathUtils.clamp(camera.position.distanceTo(worldPos) * 0.036, 0.07, 0.55);
       root.scale.setScalar(s);
-      hovered = rightVisible && !drawMode && !grip.held && now-lastFrameAt<320
+      const canTouch = rightVisible && !drawMode && !grip.held && !drawingActive &&
+        !pendingScreenStrokes.length && !recognizing && now-lastFrameAt<320;
+      hovered = canTouch
         ? effects.pickMovable(camera.position,lastCursorRay) : null;
-      if (hovered) { lastHit = hovered; lastHitAt = now; }
+      // Compare the object, not the freshly allocated ray hit. A brief gap
+      // between moving wings or noisy depth frames must not retrigger contact.
+      if (hovered) {
+        lastHit = hovered;
+        lastHitAt = now;
+        if (touchTarget!==hovered.target) {
+          touchTarget=hovered.target;
+          touchSince=now;
+          touchFired=false;
+        } else if (!touchFired && now-touchSince>=100) {
+          effects.touchMovable(hovered);
+          touchFired=true;
+        }
+      } else if (!canTouch || now-lastHitAt>160) {
+        touchTarget=null;
+      }
       if (grip.held) cursorColor.copy(grabYellow);
       else if (hovered || grip.pending) cursorColor.copy(hoverBlue).lerp(grabYellow,(1-Math.cos(now*.008))*.5);
       else cursorColor.set(gestureState === 'Pinching' ? '#ff8ad4' : '#66f6ff');
       cursorOrb.material.color.copy(cursorColor);
 
-      if (drawingActive && activeScreenStroke) {
-        const minSpacing = astraDrawOrigin ? 4 * ASTRA_DRAW_GAIN : 4;
-        appendScreenPoint(activeScreenStroke, dispNormX * viewW, dispNormY * viewH, minSpacing);
-      }
     } else {
       root.visible = false;
     }
@@ -375,6 +391,13 @@ export function createAstraBridge({
   async function postRecognize(strokes, closedHint, fallbackStrokes, fallbackClosedHint) {
     if (location.protocol === 'file:') return null;
     const t0 = performance.now();
+    // Reserve the upright C gesture for night in both worlds. Only test the
+    // complete drawing, never a smile or canopy extracted from a larger sketch.
+    if (isMoonStroke(strokes)) {
+      const data = {recognized:true,kind:'pattern',type:'moon',label:'moon',displayName:'月亮',
+        model:'geometric-moon',confidence:0.9,usedFallback:false};
+      return {data,recognizeMs:performance.now()-t0};
+    }
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), 2200) : null;
     try {
@@ -418,13 +441,12 @@ export function createAstraBridge({
       fromSketch: true,
     };
     if (kind === 'sign') cmd.text = data.char || data.label;
-    if (!['sun', 'moon', 'star', 'cloud', 'lightning', 'snowflake', 'snow', 'umbrella', 'flower', 'butterfly', 'heart', 'crown', 'sign'].includes(kind)) {
-      cmd.kind = 'glyph';
-      cmd.shapeType = data.type;
+    if (kind !== 'sign' && !Object.hasOwn(DISPLAY_LABELS, kind)) {
+      return { ok: false, reason: 'unknown-shape' };
     }
 
     const applied = effects.apply(cmd);
-    const displayName = data.displayName || DISPLAY_LABELS[data.type] || data.label || data.type;
+    const displayName = applied?.displayName || data.displayName || DISPLAY_LABELS[data.type] || data.label || data.type;
     lastRecognition = {
       type: data.type,
       kind: applied?.kind || cmd.kind,
@@ -515,7 +537,9 @@ export function createAstraBridge({
     if (!activeScreenStroke) return;
     const pts = activeScreenStroke;
     activeScreenStroke = null;
-    if (pts.length < 4) {
+    // A ray, eye or stem can arrive in just two or three camera frames.
+    const shortLine = pts.length >= 2 && Math.hypot(pts.at(-1)[0]-pts[0][0],pts.at(-1)[1]-pts[0][1]) >= 0.012*viewH;
+    if (pts.length < 4 && !shortLine) {
       if (pendingScreenStrokes.length) scheduleSettle();
       else cancelPendingStrokes();
       return;
@@ -553,7 +577,9 @@ export function createAstraBridge({
     rightVisible = Boolean(hand);
     if (drawMode) { onTelemetry?.(telemetrySnapshot()); return; }
     if (!hand) {
+      const previous = grip.held;
       grip.update(now,null,false,false,null);
+      if (previous && !grip.held) effects.holdMovable(previous,false);
       hovered = lastHit = null;
       if (!drawMode && drawingActive) {
         drawingActive = false;
@@ -595,11 +621,13 @@ export function createAstraBridge({
     const metrics = getFingerMetrics(hand, world);
     const previous = grip.held;
     const palm = palmSample(hand, depthEntry);
-    const candidate = hovered ?? (now-lastHitAt <= 120 ? lastHit : null);
+    const candidate = drawingActive || pendingScreenStrokes.length || recognizing ? null :
+      hovered ?? (now-lastHitAt <= 120 ? lastHit : null);
     const displacement = grip.update(now,candidate,metrics?.tightFist,metrics?.openForRelease,palm,metrics?.holdingFist);
     if (grip.held && grip.held !== previous) {
       if (drawingActive) { drawingActive = false; finishCurrentStroke(); }
       const target = grip.held;
+      effects.holdMovable(target,true);
       grabStart.copy(target.position);
       camera.getWorldQuaternion(grabAxes);
       const depth = -gripDelta.copy(grabStart).applyMatrix4(camera.matrixWorldInverse).z;
@@ -609,6 +637,9 @@ export function createAstraBridge({
       contactOffset.copy(target.contact).sub(grabStart);
       feedback(`已抓住 ${target.label} · 移动手掌搬运，张手释放`);
     } else if (previous && !grip.held) {
+      effects.holdMovable(previous,false);
+      touchTarget=previous.target;
+      touchFired=true;
       feedback(`已释放 ${previous.label}`);
     }
     if (grip.held && displacement) {
@@ -656,11 +687,14 @@ export function createAstraBridge({
       dispNormY = targetNormY;
     }
     hasCursor = true;
-    if (activeScreenStroke?.length === 0) {
-      // Start the stroke at the mapped position so filter lag cannot add a stray first segment.
-      dispNormX = targetNormX;
-      dispNormY = targetNormY;
-      activeScreenStroke.push([targetNormX * viewW, targetNormY * viewH]);
+    if (drawingActive && activeScreenStroke) {
+      // Preserve camera samples even if several packets arrive between
+      // renders. Mouse strokes already have their own pointer events.
+      if (!activeScreenStroke.length) {
+        dispNormX = targetNormX;
+        dispNormY = targetNormY;
+      }
+      appendScreenPoint(activeScreenStroke,targetNormX*viewW,targetNormY*viewH,4*ASTRA_DRAW_GAIN);
     }
 
     gestureState = grip.held ? 'Grabbing' : drawingActive ? 'Pinching' : 'Idle';
@@ -850,8 +884,9 @@ export function createAstraBridge({
     }
   });
 
-  window.addEventListener('mouseup', () => {
+  window.addEventListener('mouseup', (e) => {
     if (!drawMode || !drawingActive) return;
+    if (activeScreenStroke) appendScreenPoint(activeScreenStroke,e.clientX,e.clientY);
     drawingActive = false;
     gestureState = 'Idle';
     finishCurrentStroke();
@@ -865,7 +900,7 @@ export function createAstraBridge({
     onTelemetry?.(telemetrySnapshot());
   }, { passive: false });
 
-  /** Automated test helper exercising the real HTTP /api/sketch/recognize pipeline. */
+  /** Automated test helper using the same scene shortcuts and HTTP recognizer. */
   async function recognizeStrokes(strokes2d, options = {}) {
     const pos = options.position instanceof T.Vector3
       ? options.position.clone()

@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<meta name="description" content="打开支持 Astra RGB-D 的 AIRFORM v11 樱町绘境。">
+<meta name="description" content="打开支持 Astra RGB-D 的 AIRFORM 樱町和镜湖场景。">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AIRFORM v11 · 樱町绘境</title>
+<title>AIRFORM · 选择场景</title>
 <link rel="icon" href="./web/public/airform.svg">
 <style>
   :root { color-scheme: dark; font: 16px/1.65 system-ui, sans-serif; background: #101318; color: #eeefe7; }
@@ -11,18 +11,42 @@
   main { width: min(34rem, 86vw); }
   h1 img { width: 1em; margin-right: .45em; }
   a { color: #d8fa43; text-underline-offset: .3em; }
+  #worlds { display: flex; gap: .8rem; margin: 1rem 0 0; }
+  #worlds[hidden] { display: none; }
+  #worlds a { flex: 1; padding: .8rem 1rem; border: 1px solid #d8fa4380; border-radius: .6rem; text-align: center; text-decoration: none; font-weight: 600; }
+  #worlds a:hover, #worlds a:focus-visible { background: #d8fa431f; }
+  #reconnect { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0; text-decoration: underline; text-underline-offset: .3em; }
+  #help { color: #c1c7cf; font-size: .92rem; }
+  #help strong { color: #eeefe7; }
 </style>
 <main>
-  <h1><img src="./web/public/airform.svg" alt="">AIRFORM v11 · 樱町绘境</h1>
-  <p id="status" role="status">正在打开完整版…</p>
-  <a id="launch" href="airform-v11://start" hidden>启动 AIRFORM v11</a>
-  <noscript><a href="http://127.0.0.1:4297/scene/?input=astra">打开完整版</a></noscript>
+  <h1><img src="./web/public/airform.svg" alt="">AIRFORM · 选择场景</h1>
+  <p id="status" role="status">正在连接本地服务…</p>
+  <!-- One scene at a time: pick the world here, so 镜湖 never waits behind a loading 樱町. -->
+  <nav id="worlds" aria-label="选择场景" hidden>
+    <a href="http://127.0.0.1:4297/scene/?input=astra">进入樱町</a>
+    <a href="http://127.0.0.1:4297/scene/lake.html?input=astra">进入镜湖</a>
+  </nav>
+  <div id="actions" hidden>
+    <a id="launch" href="airform-v11://start">启动 AIRFORM v11</a>
+    <p id="help">如果浏览器没有反应，请在本文件夹双击 <strong>AIRFORM.cmd</strong>，并保持启动窗口打开。</p>
+    <button type="button" id="reconnect">重新检测</button>
+  </div>
+  <noscript><a href="http://127.0.0.1:4297/scene/?input=astra">进入樱町</a> · <a href="http://127.0.0.1:4297/scene/lake.html?input=astra">进入镜湖</a></noscript>
 </main>
 <script>
   const origin = 'http://127.0.0.1:4297';
   const statusLine = document.getElementById('status');
   const launch = document.getElementById('launch');
+  const worlds = document.getElementById('worlds');
+  const actions = document.getElementById('actions');
+  const reconnect = document.getElementById('reconnect');
   let generation = 0;
+  // Open the chosen world in this tab, so only one scene page ever runs.
+  for (const link of worlds.querySelectorAll('a')) {
+    link.addEventListener('click', event => { event.preventDefault(); location.replace(link.href); });
+    link.addEventListener('auxclick', event => event.preventDefault());
+  }
 
   function ready() {
     return new Promise(resolve => {
@@ -36,30 +60,37 @@
     });
   }
 
+  function showWorlds() {
+    actions.hidden = true;
+    statusLine.textContent = '本地服务已连接';
+    worlds.hidden = false;
+    worlds.querySelector('a').focus();
+  }
+
   async function connect(starting = false) {
     const current = ++generation;
-    const deadline = Date.now() + (starting ? 30000 : 6000);
+    statusLine.textContent = starting ? '正在等待 AIRFORM 启动…' : '正在连接本地服务…';
+    const deadline = Date.now() + (starting ? 30000 : 1800);
     do {
       const available = await ready();
       if (current !== generation) return;
-      if (available) {
-        location.replace(`${origin}/scene/?input=astra`);
-        return;
-      }
+      if (available) return showWorlds();
       if (Date.now() >= deadline) break;
       await new Promise(resolve => setTimeout(resolve, 650));
     } while (current === generation);
-    launch.hidden = false;
+    if (current !== generation) return;
+    actions.hidden = false;
     statusLine.textContent = starting
-      ? 'AIRFORM v11 服务还未就绪，请重新启动。'
-      : '本地服务已停止。点「启动 AIRFORM v11」，并按浏览器提示允许打开。';
+      ? '仍未连接到本地服务，请用 AIRFORM.cmd 启动。'
+      : '未连接到本地服务。点击下方启动链接，按提示允许浏览器打开应用。';
   }
 
-  launch.addEventListener('click', () => {
-    launch.hidden = true;
-    statusLine.textContent = '正在等待 AIRFORM v11 启动…';
-    void connect(true);
-  });
-  void connect();
+  launch.addEventListener('click', () => void connect(true));
+  reconnect.addEventListener('click', () => void connect());
+  if (location.hash === '#running' && performance.getEntriesByType('navigation')[0]?.type !== 'reload') {
+    // Only skip probing on the launcher's initial navigation.
+    try { history.replaceState(null, '', location.href.split('#')[0]); } catch {}
+    showWorlds();
+  } else void connect();
 </script>
 </html>

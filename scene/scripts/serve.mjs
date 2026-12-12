@@ -11,10 +11,11 @@ if(!dev&&!existsSync(resolve(root,'.airform-build'))){
   console.error('找不到生产构建，请先运行 node scripts/build.mjs。');
   process.exit(1);
 }
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
+const types={'.json':'application/json; charset=utf-8','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
   '.woff2':'font/woff2','.txt':'text/plain; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.wasm':'application/wasm','.glb':'model/gltf-binary'};
 const port=Number(process.env.AIRFORM_PORT??(dev?5174:4173)),host='127.0.0.1',url='http://'+host+':'+port;
 const index=resolve(root,'index.html');
+const pages=new Set([index,resolve(root,'lake.html')]);
 const folders=['src','vendor','assets'].map(name=>resolve(root,name)+sep);
 const openBrowser=()=>{
   if(args.includes('--open')&&process.platform==='win32'&&!process.env.AIRFORM_NO_OPEN)
@@ -25,7 +26,7 @@ const server=createServer((req,res)=>{
   let name;
   try{name=decodeURIComponent(new URL(req.url,url).pathname);}catch{res.writeHead(400).end();return;}
   const path=resolve(root,'.'+(name==='/'?'/index.html':name));
-  const allowed=path===index||folders.some(folder=>path.startsWith(folder));
+  const allowed=pages.has(path)||folders.some(folder=>path.startsWith(folder));
   if(!allowed||!existsSync(path)||!statSync(path).isFile()){
     res.writeHead(404).end('Not found');return;
   }

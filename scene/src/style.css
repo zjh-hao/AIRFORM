@@ -10,8 +10,8 @@ canvas{display:block;width:100%;height:100%;outline:none}
 .identity p{margin:0 0 1px;color:#f3c5cf;font-size:12px;letter-spacing:.25em;font-weight:700}
 .identity h1{margin:0;font-size:21px;letter-spacing:.13em;line-height:1.1}
 .utilities{position:absolute;top:22px;right:24px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100vw - 290px)}
-button,a#workshop-link{border:1px solid #fff0dc42;background:#253037ef;color:inherit;border-radius:9px;padding:8px 12px;font:inherit;font-size:14px;cursor:pointer;pointer-events:auto;white-space:nowrap;line-height:1.25;text-decoration:none}
-button:hover,button:focus-visible,a#workshop-link:hover,a#workshop-link:focus-visible{background:#42474b;outline:1px solid #ffd9d4;outline-offset:2px}
+button,a#workshop-link,a.world-link{border:1px solid #fff0dc42;background:#253037ef;color:inherit;border-radius:9px;padding:8px 12px;font:inherit;font-size:14px;cursor:pointer;pointer-events:auto;white-space:nowrap;line-height:1.25;text-decoration:none}
+button:hover,button:focus-visible,a#workshop-link:hover,a#workshop-link:focus-visible,a.world-link:hover,a.world-link:focus-visible{background:#42474b;outline:1px solid #ffd9d4;outline-offset:2px}
 button[aria-pressed=true]{background:#f0b8bd;color:#2b2630;border-color:#fbd5d6}
 .controls{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);border:1px solid #fff0dc4b;background:#253037ed;box-shadow:0 10px 32px #25233655;border-radius:14px;padding:10px 12px 12px;min-width:min(92vw,488px);max-width:96vw}
 .tool-head{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:0 1px 8px;white-space:nowrap;color:#fff0dfa8;font-size:13px}
@@ -110,3 +110,14 @@ button[aria-pressed=true]{background:#f0b8bd;color:#2b2630;border-color:#fbd5d6}
 .lesson-transport button{padding:5px 12px;font-size:12px}
 .lesson-transport input{margin:0;flex:1;min-width:0;accent-color:#edb6c2}
 @media(max-width:620px){.guide-content dl{display:block}.guide-content dt{padding:8px 0 0}.guide-content dd{border:0;padding:2px 0 8px}.guide-content{max-height:52vh}}
+/* 镜湖绘境: cool lake-water accents instead of the sakura pinks. */
+.world-lake .seal{background:#9ad8cb;color:#16302f}
+.world-lake #loadlabel{z-index:4;background:radial-gradient(ellipse at 50% 57%,#25484d,#14232b 75%);color:#dcf3ee;padding-top:4.5rem}
+.world-lake #loadlabel::before,.world-lake #loadlabel::after{content:"";position:absolute;top:calc(50% - 1.8rem);left:50%;width:5.2rem;height:1.35rem;border:1px solid #9ad8cb;border-radius:50%;transform:translate(-50%,-50%);animation:lake-ripple 2.2s ease-out infinite}
+.world-lake #loadlabel::after{animation-delay:-1.1s}
+@keyframes lake-ripple{from{transform:translate(-50%,-50%) scale(.18);opacity:.96}to{transform:translate(-50%,-50%) scale(1.48);opacity:0}}
+@media(prefers-reduced-motion:reduce){.world-lake #loadlabel::before,.world-lake #loadlabel::after{animation:none}.world-lake #loadlabel::after{transform:translate(-50%,-50%) scale(.54)}}
+.world-lake .identity{background:#1d2b33e8}
+.world-lake .identity p,.world-lake #mode{color:#a6e3d6}
+.world-lake button[aria-pressed=true]{background:#9ad8cb;color:#16262a;border-color:#cdf1ea}
+.world-lake button:hover,.world-lake button:focus-visible,.world-lake a.world-link:hover,.world-lake a.world-link:focus-visible{outline-color:#bdeee3}

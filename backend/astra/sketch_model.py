@@ -4,6 +4,7 @@ Uses CPUExecutionProvider via onnxruntime so it never contends with DirectML han
   1. Xenova/quickdraw-mobilevit-small (28x28 grayscale, 345 QuickDraw classes, normal+hflip TTA)
   2. breezedeus/cnocr-ppocr-en_PP-OCRv4 (48xW RGB, CTC English OCR with conditional slant TTA)
 """
+from functools import lru_cache
 import json
 import math
 from pathlib import Path
@@ -74,25 +75,12 @@ DISPLAY_NAMES = {
     'snowflake': '雪花',
     'smiley': '笑脸',
     'hourglass': '沙漏',
-    'heart': '爱心',
 }
 
 # Exclude 'lightning' so slanted hand-drawn 'Z' always gets OCR + horizontal-bar disambiguation.
 FAST_PATH_PATTERNS = frozenset({
     'star', 'cloud', 'sun', 'crown', 'flower', 'umbrella', 'smiley face', 'diamond',
 })
-
-
-def _build_canonical_heart(n=64) -> np.ndarray:
-    t = np.linspace(0.0, 2.0 * np.pi, n, endpoint=False)
-    x = 16.0 * (np.sin(t) ** 3)
-    y = 13.0 * np.cos(t) - 5.0 * np.cos(2.0 * t) - 2.0 * np.cos(3.0 * t) - np.cos(4.0 * t)
-    xn = (x - x.min()) / max(x.max() - x.min(), 1e-6)
-    yn = (y - y.min()) / max(y.max() - y.min(), 1e-6)
-    return np.column_stack([xn, yn]).astype(np.float32)
-
-
-_CANONICAL_HEART = _build_canonical_heart(64)
 
 
 def _cpu_session_options():
@@ -281,63 +269,183 @@ def _is_horizontal_z(clean_strokes, stats) -> bool:
     return bool(top_horiz and bot_horiz and opposite_diag)
 
 
-def _detect_heart(strokes, stats, relaxed: bool = False):
-    """Structural + Chamfer-distance detector for 1-stroke or 2-stroke hearts."""
-    if len(strokes) > 2 or stats['span_y'] <= 1e-4:
-        return None
-    aspect = stats['span_x'] / stats['span_y']
-    min_aspect, max_aspect = (0.55, 1.75) if relaxed else (0.65, 1.55)
-    if not (min_aspect <= aspect <= max_aspect):
-        return None
-
-    if len(strokes) == 1:
-        max_closed = 0.48 if relaxed else 0.35
-        if stats['closed_ratio'] > max_closed:
-            return None
-    else:
-        # 2-stroke heart: endpoints of both halves meet near top cleft and bottom tip.
-        s0, s1 = strokes
-        p0a, p0b = s0[0], s0[-1]
-        p1a, p1b = s1[0], s1[-1]
-        pair1 = max(math.hypot(float(p0a[0] - p1a[0]), float(p0a[1] - p1a[1])),
-                    math.hypot(float(p0b[0] - p1b[0]), float(p0b[1] - p1b[1])))
-        pair2 = max(math.hypot(float(p0a[0] - p1b[0]), float(p0a[1] - p1b[1])),
-                    math.hypot(float(p0b[0] - p1a[0]), float(p0b[1] - p1a[1])))
-        pair_limit = (0.45 if relaxed else 0.38) * stats['diag']
-        if min(pair1, pair2) > pair_limit:
-            return None
-
+def _ink_mask(strokes):
+    """Same drawing pad as the guide. Normalize size, keeping each pen lift."""
     pts = np.vstack(strokes)
-    xn = (pts[:, 0] - stats['mn'][0]) / max(stats['span_x'], 1e-6)
-    yn = (pts[:, 1] - stats['mn'][1]) / max(stats['span_y'], 1e-6)
+    low = pts.min(axis=0)
+    span = pts.max(axis=0) - low
+    if min(span) < 1e-4:
+        return None
+    mask = np.zeros((72, 72), dtype=np.uint8)
+    for s in strokes:
+        path = np.rint((s - low) / span * 63 + 4).astype(np.int32)
+        cv2.polylines(mask, [path], False, 1, 1)
+    return mask.astype(bool), cv2.distanceTransform(1-mask, cv2.DIST_L2, 3)
 
-    # Upper left and right lobes reach near top, while narrow center notch dips visibly below.
-    notch_band = 0.13 if relaxed else 0.075
-    left_upper = yn[(xn < 0.42) & (yn > 0.46)]
-    right_upper = yn[(xn > 0.58) & (yn > 0.46)]
-    center_notch = yn[(np.abs(xn - 0.50) <= notch_band) & (yn > 0.35)]
-    bottom_pts = xn[yn < (0.26 if relaxed else 0.22)]
-    if not (len(left_upper) and len(right_upper) and len(center_notch) and len(bottom_pts)):
-        return None
-    lobe_peak = min(float(left_upper.max()), float(right_upper.max()))
-    cleft_y = float(center_notch.min())
-    min_peak = 0.76 if relaxed else 0.84
-    min_dip = 0.07 if relaxed else 0.12
-    max_bottom_err = 0.25 if relaxed else 0.17
-    if lobe_peak < min_peak or float(center_notch.max()) > 0.94 or lobe_peak - cleft_y < min_dip:
-        return None
-    if float(np.mean(np.abs(bottom_pts - 0.5))) > max_bottom_err:
-        return None
 
-    # Bidirectional Chamfer distance to canonical heart contour
-    query = np.column_stack([xn, yn]).astype(np.float32)
-    diff = query[:, None, :] - _CANONICAL_HEART[None, :, :]
-    dists = np.sqrt(np.sum(diff * diff, axis=-1))
-    chamfer = 0.5 * (float(np.mean(dists.min(axis=1))) + float(np.mean(dists.min(axis=0))))
-    max_chamfer = 0.195 if relaxed else 0.145
-    if chamfer > max_chamfer:
+@lru_cache(maxsize=1)
+def _guide_templates():
+    # One source of truth for the cards and recognizer. The workshop can
+    # still run from its own bundle if the optional scene is absent.
+    path = ROOT / 'scene/src/gesture-paths.json'
+    if not path.is_file():
+        return []
+    templates = []
+    for name, lines in json.loads(path.read_text(encoding='utf-8')).items():
+        if name == 'letter':
+            continue
+        lines = [np.asarray(st, dtype=np.float32) * [1, -1] for st in lines]
+        stats = _stroke_geometry_stats(lines)
+        masks = [_ink_mask(lines)]
+        if name == 'moon':
+            # The scene card shows just the outer bow. Also accept a rounder
+            # handwritten C when clients submit the ink directly to the API.
+            tip = int(lines[0][:, 1].argmin())
+            masks.append(_ink_mask([lines[0][:tip+1]]))
+            for angle in (45, 75):
+                t = np.deg2rad(np.linspace(angle, 360-angle, 32))
+                masks.append(_ink_mask([np.column_stack((np.cos(t), np.sin(t)))]))
+        templates.append((name, len(lines), stats['span_x']/stats['span_y'], masks))
+    return templates
+
+
+def _guide_match(strokes, stats):
+    """Symmetric contour error in pixels. Reject missing strokes and ambiguous near-ties."""
+    mask = _ink_mask(strokes)
+    if mask is None:
         return None
-    return max(0.72, min(0.98, 1.0 - chamfer * 1.4))
+    ink, distance = mask
+    aspect = stats['span_x']/stats['span_y']
+    scores = []
+
+    def contour_error(sample, field, ref, ref_distance):
+        return math.sqrt(float(np.mean(field[ref]**2) + np.mean(ref_distance[sample]**2)) * 0.5)
+
+    for name, count, ratio, masks in _guide_templates():
+        if name == 'moon':
+            if len(strokes) > 2 or not 0.24 < aspect < 1.22:
+                continue
+            if len(strokes) == 1 and stats['closed_ratio'] > 0.43:
+                if len(strokes[0]) < 5 or abs(strokes[0][0,1]-strokes[0][-1,1]) < 0.61*stats['span_y']:
+                    continue
+                candidates = masks[1:]
+            else:
+                # The two arcs can be drawn from the same tip, so the gap
+                # between the very first and last points is not a closure test.
+                candidates = masks[:1]
+            score = min(contour_error(ink[:, ::step], distance[:, ::step], *ref)
+                        for ref in candidates for step in (1, -1))
+            scores.append((score, name))
+            continue
+        if count != len(strokes) or not 0.55 < aspect/ratio < 1.8:
+            continue
+        if count == 1:
+            if name == 'lightning':
+                if stats['closed_ratio'] < 0.48 or _is_horizontal_z(strokes, stats):
+                    continue
+            elif stats['closed_ratio'] > 0.24:
+                continue
+            if name == 'butterfly' and aspect < 1.22:
+                continue
+            if name == 'hourglass' and aspect > 1.08:
+                continue
+        score = contour_error(ink, distance, *masks[0])
+        scores.append((score,name))
+    if not scores:
+        return None
+    scores.sort()
+    error, name = scores[0]
+    if error > 3.9 or (len(scores)>1 and scores[1][0]-error < 0.43):
+        return None
+    return name, round(0.98 - 0.05*error, 4)
+
+
+def _double_loop(stroke, stats):
+    """Compare both lobes against a sideways eight, independent of pen speed and start point."""
+    w, h = stats['span_x'], stats['span_y']
+    if min(w, h) < 1e-4 or len(stroke) < 8 or stats['closed_ratio'] > 0.24:
+        return None
+    # In an upright eight the x and y axes exchange roles. Reserve it for digits.
+    if 0.94 < w / h < 1.22:
+        return None
+    points = (stroke - stats['mn']) / (w, h) - 0.5
+    if w < h:
+        points = points[:, ::-1]
+    # Interpolate the segments as well as the corners. A flat bar spanning the
+    # middle of a lobe is what distinguishes the hourglass from a handwritten 8.
+    t = np.arange(5)[:, None, None] / 5.0
+    samples = (points[:-1] + t * np.diff(points, axis=0)).reshape(-1, 2)
+    center_strip = samples[np.abs(samples[:, 0]) < 0.10]
+    if not len(center_strip) or np.max(np.abs(center_strip[:, 1])) > 0.36:
+        return None
+    a = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+    reference = np.column_stack([np.sin(a), np.sin(2*a)]) * 0.5
+    d2 = np.sum((reference[:, None] - samples) ** 2, axis=2)
+    if np.mean(d2.min(axis=1)) < 0.009 and np.mean(d2.min(axis=0)) < 0.011:
+        return 'butterfly' if w > h else '8'
+    return None
+
+
+def _scene_symbol(strokes, stats):
+    """Resolve the scene's deliberately simple sketches before broad image-class aliases."""
+    if min(stats['span_x'], stats['span_y']) < 1e-4:
+        return None
+    if len(strokes) == 1:
+        return _double_loop(strokes[0], stats)
+
+    # Find the main contour regardless of drawing order. Test its own closure,
+    # not the distance between the start of the outline and the end of the stem.
+    parts = sorted(strokes, key=lambda st: cv2.arcLength(st, False), reverse=True)
+    outline, extras = parts[0], parts[1:]
+    box = _stroke_geometry_stats([outline])
+    w, h = box['span_x'], box['span_y']
+    if min(w, h) < 1e-4 or box['closed_ratio'] > 0.20 or not 0.55 < w / h < 1.9:
+        return None
+    center = (box['mx'] + box['mn']) / 2
+    norm = ((outline - center) / [w, h]).astype(np.float32)
+    poly = cv2.approxPolyDP(norm, 0.085, True).reshape(-1, 2)
+    radii = np.linalg.norm(norm, axis=1)
+    circle = len(poly) >= 5 and np.std(radii) < 0.085
+    features = [(line - center) / [w, h] for line in extras]
+    if len(extras) == 1:
+        inner = features[0]
+        if circle and len(inner) >= 5:
+            # A nested ring may be off-centre or larger than the reference.
+            span = np.ptp(inner, axis=0)
+            if (min(span) > 0.21 and max(span) < 0.79 and min(span) / max(span) > 0.58
+                    and np.max(np.linalg.norm(inner, axis=1)) < 0.48
+                    and np.linalg.norm(inner[0]-inner[-1]) < 0.32*max(span)):
+                return 'hexagon'
+        # The stem starts below a closed shape. An umbrella has an open arch,
+        # and a Q has a diagonal stroke at the lower right.
+        stem = inner
+        if (np.max(np.abs(stem[:, 0])) < 0.23 and -0.73 < stem[:, 1].max() < -0.26
+                and stem[:, 1].min() < -0.78 and np.ptp(stem[:, 0]) < 0.24):
+            if len(poly) == 3 and abs(float(poly[poly[:, 1].argmax(), 0])) < 0.28:
+                return 'tree'
+            if circle:
+                return 'flower'
+    elif circle:
+        # Sun rays are short, outside the ring and radial. Smiley features
+        # sit inside it, while snow strokes all pass through the centre.
+        if len(features) == 3 and np.max(np.linalg.norm(np.vstack(features), axis=1)) < 0.49:
+            mouth, left, right = sorted(features, key=lambda st: np.ptp(st[:, 0]), reverse=True)
+            eyes = np.array([left.mean(axis=0), right.mean(axis=0)])
+            if (eyes[:, 0].min() < -0.04 and eyes[:, 0].max() > 0.04
+                    and np.ptp(eyes[:, 1]) < 0.18 and eyes[:, 1].min() > -0.03
+                    and np.ptp(mouth[:, 0]) > 0.24 and mouth[:, 1].mean() < -0.035
+                    and mouth[[0, -1], 1].mean()-mouth[:, 1].min() > 0.025):
+                return 'smiley'
+        rays = []
+        for line in features:
+            ends = line[[0, -1]]
+            radius = np.linalg.norm(ends, axis=1)
+            if radius.min() < 0.36 or radius.max() < 0.68 or np.ptp(radius) < 0.12:
+                return None
+            rays.append(ends.mean(axis=0) / radius.mean())
+        if any(np.dot(a, b) < 0.5 for i, a in enumerate(rays) for b in rays[:i]):
+            return 'sun'
+    return None
 
 
 def _point_to_polyline_dist(pt: np.ndarray, poly: np.ndarray) -> float:
@@ -370,7 +478,9 @@ def _detect_snowflake(strokes, stats):
         chord = math.hypot(float(st[-1, 0] - st[0, 0]), float(st[-1, 1] - st[0, 1]))
         if chord < 0.28 * stats['diag'] or chord / max(seg_len, 1e-6) < 0.70:
             return None
-        if _point_to_polyline_dist(center, st) > 0.30 * stats['diag']:
+        # Require the intersection inside all strokes, away from the ends of A / T.
+        if (_point_to_polyline_dist(center, st) > 0.16 * stats['diag']
+                or float(np.dot(st[0] - center, st[-1] - center)) >= 0):
             return None
         ang = math.degrees(math.atan2(float(st[-1, 1] - st[0, 1]), float(st[-1, 0] - st[0, 0]))) % 180.0
         angles.append(ang)
@@ -392,7 +502,14 @@ def _detect_simple_lightning(clean_strokes, stats):
         return None
     span = max(stats['span_x'], stats['span_y'], 1e-4)
     poly = cv2.approxPolyDP(clean_strokes[0].reshape(-1, 1, 2), span * 0.07, False).reshape(-1, 2)
-    if not (4 <= len(poly) <= 7):
+    if not (4 <= len(poly) <= 6):
+        return None
+    dy = np.diff(poly[:, 1])
+    # A bolt runs from top to bottom or vice versa. M, W and S have
+    # reversals in height or flat ends.
+    if (abs(float(poly[-1, 1] - poly[0, 1])) < 0.72 * stats['span_y']
+            or min(abs(dy[0]), abs(dy[-1])) < 0.18 * stats['span_y']
+            or max(abs(dy[1:-1])) > 0.27 * stats['span_y']):
         return None
     dx = np.diff(poly[:, 0])
     sig = dx[np.abs(dx) >= span * 0.05]
@@ -415,9 +532,13 @@ def _detect_simple_umbrella(strokes, stats):
 
     b0 = span_box(s0)
     b1 = span_box(s1)
-    for canopy, shaft in ((b0, b1), (b1, b0)):
+    for canopy, shaft, arch in ((b0, b1, s0), (b1, b0, s1)):
         c_mn, c_mx, c_sx, c_sy, c_my, c_mx_avg = canopy
         h_mn, h_mx, h_sx, h_sy, _, h_mx_avg = shaft
+        # A bar on a T and the bottom of a triangle must not act as a canopy.
+        if (abs(arch[0, 0] - arch[-1, 0]) < 0.68 * c_sx
+                or c_mx[1] - max(arch[0, 1], arch[-1, 1]) < 0.13 * stats['span_y']):
+            continue
         canopy_wide = c_sx >= 0.65 * stats['span_x'] and c_sx >= 1.15 * max(c_sy, 1e-4)
         canopy_high = c_my >= stats['mn'][1] + 0.45 * stats['span_y']
         shaft_tall = h_sy >= 0.48 * stats['span_y'] and h_sy >= 1.05 * max(h_sx, 1e-4)
@@ -428,35 +549,16 @@ def _detect_simple_umbrella(strokes, stats):
     return None
 
 
-SAKURAMACHI_MAGIC = frozenset({
-    'sun', 'moon', 'star', 'cloud', 'lightning', 'snowflake',
-    'umbrella', 'flower', 'butterfly', 'heart', 'crown',
-})
-
 SAKURAMACHI_ALIASES = {
     'zigzag': 'lightning',
-    'squiggle': 'lightning',
-    'river': 'lightning',
-    'hurricane': 'lightning',
     'bowtie': 'butterfly',
-    'angel': 'butterfly',
-    'bat': 'butterfly',
     'bush': 'cloud',
-    'sheep': 'cloud',
-    'brain': 'cloud',
-    'broccoli': 'cloud',
     'parachute': 'umbrella',
-    'mushroom': 'umbrella',
-    'jellyfish': 'umbrella',
-    'windmill': 'sun',
     'wheel': 'sun',
     'compass': 'sun',
     'asterisk': 'snowflake',
-    'mountain': 'crown',
     'castle': 'crown',
     'clover': 'flower',
-    'lollipop': 'flower',
-    'fan': 'flower',
 }
 
 
@@ -536,7 +638,7 @@ class SketchRecognizer:
             'quickdrawReady': bool(self._qd_sess),
             'ocrReady': bool(self._ocr_sess),
             'quickdrawClasses': len(self._id2label),
-            'supportedPatterns': sorted(set(QUICKDRAW_TYPE_MAP.values()) | {'heart'}),
+            'supportedPatterns': sorted(set(QUICKDRAW_TYPE_MAP.values())),
             'error': self._error,
         }
 
@@ -554,8 +656,20 @@ class SketchRecognizer:
         ocr_conf = 0.0
         relaxed = scene_hint == 'sakuramachi'
 
+        symbol = _scene_symbol(clean_ocr_strokes, stats) if relaxed else None
+        guide = None
+        if relaxed and symbol is None:
+            guide = _guide_match(clean_ocr_strokes, stats)
+            if guide:
+                symbol = guide[0]
+        if symbol:
+            decision = self._letter_result('8', 0.9) if symbol == '8' else {
+                'kind': 'pattern', 'type': symbol, 'label': symbol, 'char': None,
+                'displayName': DISPLAY_NAMES[symbol], 'confidence': guide[1] if guide else 0.90,
+            }
+            return {'recognized': True, **decision, 'model': ('guide-' if guide else 'geometric-') + symbol,
+                    'topPatterns': [], 'ocrText': '', 'ocrConfidence': 0.0}
         qd_batch = _rasterize_quickdraw_batch(strokes) if self._qd_sess is not None else None
-        heart_conf = _detect_heart(strokes, stats, relaxed=relaxed)
 
         with self._infer_lock:
             if qd_batch is not None:
@@ -570,12 +684,9 @@ class SketchRecognizer:
                 ]
 
             skip_ocr = (
-                heart_conf is not None
-                or (
-                    top_patterns
-                    and top_patterns[0]['label'] in FAST_PATH_PATTERNS
-                    and top_patterns[0]['prob'] >= (0.72 if relaxed else 0.82)
-                )
+                top_patterns
+                and top_patterns[0]['label'] in FAST_PATH_PATTERNS
+                and top_patterns[0]['prob'] >= (0.72 if relaxed else 0.82)
             )
             if self._ocr_sess is not None and not skip_ocr:
                 ocr_w = _compute_ocr_width(clean_ocr_strokes)
@@ -601,7 +712,7 @@ class SketchRecognizer:
 
         decision = self._arbitrate(
             clean_ocr_strokes, top_patterns, qd_probs, ocr_text, ocr_conf,
-            stats, len(strokes), closed_hint, heart_conf, scene_hint=scene_hint,
+            stats, len(strokes), closed_hint, scene_hint=scene_hint,
         )
         if not decision:
             return {
@@ -625,7 +736,7 @@ class SketchRecognizer:
         fallback = _normalize_strokes(fallback_strokes) if fallback_strokes is not None else None
 
         self._ensure_loaded()
-        if not (self._qd_sess or self._ocr_sess):
+        if not (self._qd_sess or self._ocr_sess) and scene_hint != 'sakuramachi':
             return {
                 'recognized': False,
                 'usedFallback': False,
@@ -635,12 +746,18 @@ class SketchRecognizer:
 
         result = self._recognize_single(strokes, closed_hint, scene_hint=scene_hint)
         used_fallback = False
-        if not result.get('recognized') and fallback is not None:
+        prefer_figure = scene_hint == 'sakuramachi' and result.get('kind') == 'letter'
+        if fallback is not None and (not result.get('recognized') or prefer_figure):
             fb_result = self._recognize_single(fallback, fallback_closed_hint, scene_hint=scene_hint)
-            if fb_result.get('recognized'):
+            if fb_result.get('recognized') and (not prefer_figure or fb_result.get('kind') == 'pattern'):
                 result = fb_result
                 used_fallback = True
 
+        if scene_hint == 'sakuramachi' and result.get('kind') == 'pattern':
+            # Keep the workshop's shape IDs. The scene supplies the species
+            # and material names for its own cards and feedback.
+            scene_names = {'sphere': '游鱼', 'pyramid': '飞鸟', 'cube': '提灯', 'hexagon': '冰晶'}
+            result['displayName'] = scene_names.get(result['type'], result['displayName'])
         return {
             **result,
             'usedFallback': used_fallback,
@@ -648,25 +765,10 @@ class SketchRecognizer:
         }
 
     def _arbitrate(self, clean_strokes, top_patterns, qd_probs, ocr_text, ocr_conf,
-                   stats, stroke_count, closed_hint, heart_conf, scene_hint=None):
+                   stats, stroke_count, closed_hint, scene_hint=None):
         relaxed = scene_hint == 'sakuramachi'
-        # 0. Dedicated geometric heart check (QuickDraw lacks crisp heart classification).
         top1_qd = top_patterns[0] if top_patterns else {'label': '', 'prob': 0.0}
-        if heart_conf is not None and not (
-            top1_qd['label'] in ('circle', 'square', 'triangle', 'star', 'moon', 'cloud')
-            and top1_qd['prob'] >= (0.76 if relaxed else 0.70)
-        ):
-            return {
-                'kind': 'pattern',
-                'type': 'heart',
-                'char': None,
-                'label': 'heart',
-                'displayName': DISPLAY_NAMES['heart'],
-                'confidence': round(float(heart_conf), 4),
-                'model': 'geometric-heart',
-            }
-
-        # 0b. Sakuramachi low-difficulty structural detectors (snowflake, lightning, umbrella).
+        # Sakuramachi low-difficulty structural detectors (snowflake, lightning, umbrella).
         if relaxed:
             snow_conf = _detect_snowflake(clean_strokes, stats)
             if snow_conf is not None:
@@ -675,13 +777,13 @@ class SketchRecognizer:
                     'displayName': DISPLAY_NAMES['snowflake'], 'confidence': snow_conf, 'model': 'geometric-snowflake',
                 }
             bolt_conf = _detect_simple_lightning(clean_strokes, stats)
-            if bolt_conf is not None and not (len(ocr_text) == 1 and ocr_text.upper() == 'Z' and ocr_conf >= 0.72):
+            if bolt_conf is not None:
                 return {
                     'kind': 'pattern', 'type': 'lightning', 'char': None, 'label': 'lightning',
                     'displayName': DISPLAY_NAMES['lightning'], 'confidence': bolt_conf, 'model': 'geometric-lightning',
                 }
             umb_conf = _detect_simple_umbrella(clean_strokes, stats)
-            if umb_conf is not None and not (len(ocr_text) == 1 and ocr_text.upper() in ('T', 'J') and ocr_conf >= 0.82):
+            if umb_conf is not None:
                 return {
                     'kind': 'pattern', 'type': 'umbrella', 'char': None, 'label': 'umbrella',
                     'displayName': DISPLAY_NAMES['umbrella'], 'confidence': umb_conf, 'model': 'geometric-umbrella',
@@ -729,7 +831,7 @@ class SketchRecognizer:
         clean_ocr = ocr_text.upper() if len(ocr_text) == 1 and ocr_text.isalnum() else ''
         aspect = stats['span_x'] / max(stats['span_y'], 1e-4)
         valid_letter = False
-        if clean_ocr and ocr_conf >= 0.48:
+        if clean_ocr and ocr_conf >= (0.70 if relaxed else 0.48):
             if clean_ocr in ('O', '0') and stats['closed_ratio'] <= 0.22:
                 valid_letter = False
             elif clean_ocr == 'I' and stroke_count == 1 and aspect < 0.28:
@@ -737,19 +839,16 @@ class SketchRecognizer:
             else:
                 valid_letter = True
 
-        # 2b. In Sakuramachi mode, prefer the strongest core magic class in QuickDraw probs when no strong letter exists.
-        if relaxed and best_pattern is None and qd_probs is not None and not (valid_letter and ocr_conf >= 0.78):
-            best_magic = None
-            best_magic_prob = 0.13
-            for qd_lbl in SAKURAMACHI_MAGIC:
-                idx = self._label2id.get(qd_lbl)
-                if idx is not None:
-                    prb = float(qd_probs[idx])
-                    if prb >= best_magic_prob:
-                        best_magic_prob = prb
-                        best_magic = (qd_lbl, qd_lbl, prb)
-            if best_magic is not None:
-                best_pattern = best_magic
+        # Only the scene uses pattern-first arbitration. Letters remain a
+        # fallback for unmatched ink, and cannot replace a recognized figure.
+        if relaxed and best_pattern is not None:
+            _, kind, _ = best_pattern
+            if ((kind in ('lightning', 'hourglass') and _is_horizontal_z(clean_strokes, stats))
+                    or (kind == 'moon' and stats['closed_ratio'] > 0.36 and not closed_hint)
+                    or (kind == 'butterfly' and stroke_count == 1 and aspect < 1.12)):
+                best_pattern = None
+            else:
+                valid_letter = False
 
         # 3. Arbitrate between QuickDraw sketch pattern and PP-OCRv4 letter.
         if best_pattern is not None:

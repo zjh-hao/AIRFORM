@@ -19,8 +19,9 @@ export function createPlacement(scene,camera,canvas,nav,effects,feedback){
   anchor.add(ring);anchor.visible=false;scene.add(anchor);
   const labels=new Map(),buttons=new Map();
   let selection=null,distance=0,moving=null,moveYOffset=0;
+  let drag=null,objectClick=false;
 
-  const MAGIC_KEYS=['8','9','0','-'];
+  const MAGIC_KEYS=['8','9','0'];
   for(const [i,tool] of ALL_TOOLS.entries()){
     const keyLabel=i<TOOLS.length?String(i+1):MAGIC_KEYS[i-TOOLS.length];
     const button=document.createElement('button');
@@ -55,8 +56,10 @@ export function createPlacement(scene,camera,canvas,nav,effects,feedback){
     if(!active){
       if(nav.isDrawMode?.()){
         tip.textContent='手绘模式：左键拖拽绘图形/字母 · 滚轮调深度 · G 退出';
+      }else if(nav.isAstraRunning?.()){
+        tip.textContent='右手光标轻停触碰 · 握拳拖动 · 张掌释放';
       }else{
-        tip.textContent=nav.isLocked()?'WASD 移动 · 1–7 天气 / 8–0 魔法 · Esc 工具栏':'点击场景环视 · WASD 移动 · G 鼠标手绘 · Esc 工具栏';
+        tip.textContent=nav.isLocked()?'瞄准物体点按或拖动 · WASD 移动 · Esc 工具栏':'点按或拖动生成物 · 点空白环视 · WASD 移动 · G 手绘';
       }
       distanceOut.textContent='';
       return;
@@ -68,6 +71,7 @@ export function createPlacement(scene,camera,canvas,nav,effects,feedback){
   }
 
   function select(kind){
+    releaseDrag();
     selection=byKind.get(kind)??null;moving=null;moveYOffset=0;
     if(selection){
       distance=selection.distance;
@@ -123,7 +127,56 @@ export function createPlacement(scene,camera,canvas,nav,effects,feedback){
     moveYOffset=0;showStatus();update();
   }
 
+  function releaseDrag(){
+    if(drag?.held)effects.holdMovable(drag.hit,false);
+    drag=null;
+  }
+
+  // Capture a hit before the player's drag-look handler. Blank space, tool
+  // placement and mouse drawing retain their original input paths.
+  canvas.addEventListener('mousedown',e=>{
+    if(e.button!==0)return;
+    objectClick=false;
+    if(selection||nav.isDrawMode?.()||nav.isAstraRunning?.())return;
+    const rect=canvas.getBoundingClientRect(),locked=nav.isLocked();
+    const x=locked?0:2*(e.clientX-rect.left)/rect.width-1;
+    const y=locked?0:1-2*(e.clientY-rect.top)/rect.height;
+    camera.updateMatrixWorld();
+    const ray=vec(x,y,.5).unproject(camera).sub(camera.position).normalize();
+    const hit=effects.pickMovable(camera.position,ray);
+    if(!hit)return;
+    e.stopImmediatePropagation();
+    objectClick=true;
+    effects.chimes.arm();
+    effects.touchMovable(hit);
+    const depth=-hit.contact.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    const units=2*depth*Math.tan(T.MathUtils.degToRad(camera.fov/2))/(camera.zoom*rect.height);
+    const right=vec(1,0,0).applyQuaternion(camera.quaternion);
+    const ground=hit.kind==='flower'||['tree','house'].includes(hit.target.shapeType);
+    const up=ground ? vec(right.z,0,-right.x).normalize() : vec(0,1,0).applyQuaternion(camera.quaternion);
+    drag={hit,locked,units,right,up,x:e.clientX,y:e.clientY,dx:0,dy:0,held:false,start:vec(),p:vec()};
+  },true);
+  window.addEventListener('mousemove',e=>{
+    if(!drag)return;
+    if(!(e.buttons&1)||nav.isDrawMode?.()||drag.locked!==nav.isLocked()){releaseDrag();return;}
+    e.stopImmediatePropagation();
+    const d=drag;
+    d.dx=d.locked?d.dx+e.movementX:e.clientX-d.x;
+    d.dy=d.locked?d.dy+e.movementY:e.clientY-d.y;
+    if(!d.held){
+      if(Math.hypot(d.dx,d.dy)<4)return;
+      effects.holdMovable(d.hit,true);
+      d.start.copy(d.hit.position);
+      d.held=true;
+    }
+    d.p.copy(d.start).addScaledVector(d.right,d.dx*d.units).addScaledVector(d.up,-d.dy*d.units);
+    if(!effects.moveMovable(d.hit,d.p))releaseDrag();
+  },true);
+  window.addEventListener('mouseup',e=>{if(e.button===0)releaseDrag();});
+  window.addEventListener('blur',releaseDrag);
+  document.addEventListener('pointerlockchange',releaseDrag);
   canvas.addEventListener('click',()=>{
+    if(objectClick){objectClick=false;return;}
     effects.audio.arm();effects.chimes?.arm?.();
     if(selection){confirm();return;}
     if(!nav.isDrawMode?.())nav.lock();
@@ -137,8 +190,8 @@ export function createPlacement(scene,camera,canvas,nav,effects,feedback){
     const key=e.code;
     if(/^Digit[1-7]$/.test(key)){
       e.preventDefault();effects.audio.arm();effects.chimes?.arm?.();select(TOOLS[Number(key.at(-1))-1].kind);
-    }else if(key==='Digit8'||key==='Digit9'||key==='Digit0'||key==='Minus'){
-      const idx=key==='Digit8'?0:key==='Digit9'?1:key==='Digit0'?2:3;
+    }else if(key==='Digit8'||key==='Digit9'||key==='Digit0'){
+      const idx=key==='Digit8'?0:key==='Digit9'?1:2;
       if(MAGIC_TOOLS[idx]){e.preventDefault();effects.audio.arm();effects.chimes?.arm?.();select(MAGIC_TOOLS[idx].kind);}
     }
     if(key==='KeyM'){e.preventDefault();move();}

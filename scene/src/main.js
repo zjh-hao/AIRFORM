@@ -51,6 +51,26 @@ const ctx = createContext({ scene, camera, renderer, audio, quality, sunDir });
 ctx.sky = sky;
 window.__ctx = ctx; window.THREE = THREE;
 
+// One scene at a time: going to 镜湖 first stops this page (no more loading or drawing) and
+// frees its GPU memory, so the lake never has to share the machine with a half-built town.
+let leaving = false;
+function releaseScene() {
+  if (leaving) return;
+  leaving = true;
+  try { renderer.dispose(); renderer.forceContextLoss(); } catch (e) { /* the context is already gone */ }
+}
+const worldSwitch = $('world-switch');
+worldSwitch?.addEventListener('click', (e) => {
+  e.preventDefault();
+  const target = new URL(worldSwitch.getAttribute('href').split('?')[0], location.href);
+  target.search = location.search;
+  releaseScene();
+  location.replace(target);
+});
+worldSwitch?.addEventListener('auxclick', (e) => e.preventDefault()); // no second scene in a new tab
+addEventListener('pagehide', releaseScene);
+addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
+
 let inputs;
 function resize() {
   const fixed=SHOT||params.get('render')==='1080';
@@ -92,6 +112,7 @@ async function build() {
   const list = MODULES;
   let i = 0;
   for (const name of list) {
+    if (leaving) return;
     setProgress(i / (list.length + 1), `${LABELS[name] || name} を準備中…`);
     await new Promise(r => setTimeout(r, 0));
     const t0 = performance.now();
@@ -109,6 +130,7 @@ async function build() {
   }
   setProgress(list.length / (list.length + 1), '仕上げ中…');
   await new Promise(r => setTimeout(r, 0));
+  if (leaving) return;
   const wm = ctx.wires.build(); if (wm) { scene.add(wm); ctx.wires.setResolution(pipeline.size.x, pipeline.size.y); }
   const b = params.get('batch') === '1' ? batchStatic(ctx.staticRoot) : batchStatic2(ctx.staticRoot, { mat: ctx.mat });
   stats.batch = b;
@@ -142,6 +164,7 @@ let nextFrameAt = 0;
 let last=0,frames=0,metricsStart=0,lastShadow=-Infinity;
 const shadowEye=new THREE.Vector3(),shadowLook=new THREE.Vector3(),look=new THREE.Vector3();
 function frame(now){
+  if(leaving)return;
   requestAnimationFrame(frame);
   if (now < nextFrameAt) return;
   // Keep the target cadence across refresh ticks and skip missed slots after a stall.
@@ -173,7 +196,7 @@ function frame(now){
   }
 }
 async function start(){
-  await build();if(errors.length)throw Error(errors.map(e=>e.module+': '+e.message).join('\n'));
+  await build();if(leaving)return;if(errors.length)throw Error(errors.map(e=>e.module+': '+e.message).join('\n'));
   inputs=wireStation(ctx,player,canvas,pipeline,params);inputs.resize(canvas.height);
   if(params.has('cam'))parseCam(params.get('cam'));else player.setPose(florist.x,florist.z,florist.yaw,florist.pitch);
   player.enabled=!SHOT;

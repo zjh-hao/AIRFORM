@@ -87,3 +87,10 @@ in `web/package-lock.json`. This notice does not relicense those dependencies.
 | 精密计时腕表 | 原模型由 graphiccompressor 创作，Eric Chadwick / Darmstadt Graphics Group 制作 glTF 展示版 | [Chronograph Watch](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ChronographWatch) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。Khronos、3D Commerce、DGG 标志按原页面另列条款。 |
 | 磨损飞行头盔 | Damaged Helmet，2016 theblueturtle_ 原作，2018 ctxwing 重建与转换 | [原始模型和署名](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/DamagedHelmet)。原作 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)，转换部分 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。 |
 | 古典皮腔相机 | Antique Camera，2018 UX3D / Maximillan Kamps | [模型及标识说明](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/AntiqueCamera) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+
+## 镜湖场景 · Luminous Lake — MIT
+
+`scene/lake.html`（镜湖绘境）的湖水、地形、松林、天空、昼夜与天气、动物和渔船改编自 Bles Software 的 Luminous Lake（提交 d4949bd，2026-10-31）。改编时接入了樱町的步行、Astra 输入与天气效果，扩大了地形，让放置的太阳和月亮接管天体方向，并把水波移到顶点着色器、缓存法线贴图高度、让反射复用阴影贴图。栈桥、小木屋、湖岸碰撞和环境音为本项目新增。
+
+- Source: https://github.com/stas4000/luminous-lake
+- License: MIT © 2026 Bles Software，全文见 `scene/assets/licenses/lake/LICENSE.txt`。

@@ -60,7 +60,7 @@ try{
   const origin=new T.Vector3(0,5,0),forward=new T.Vector3(0,0,-1);
   const far=effects.apply({kind:'cloud',position:new T.Vector3(0,5,-12)});
   const near=effects.apply({kind:'cloud',position:new T.Vector3(0,5,-8)});
-  const roots=scene.getObjectByName('Weather').children.filter(o=>o.children[0]?.isInstancedMesh);
+  const roots=scene.getObjectByName('Weather').children.filter(o=>o.children[1]?.material?.colorWrite===false);
   let proxyTests=0;
   for(const root of roots)root.children[1].raycast=()=>{proxyTests++;};
   const hit=effects.pickMovable(origin,forward);
@@ -141,7 +141,7 @@ try{
     }
    }
   }
-  for(const mesh of rest.slice(0,16)){
+  for(const mesh of [umbrella.root.getObjectByName('ribs')]){
    const pos=mesh.geometry.attributes.position;
    for(let i=0;i<pos.count;i++){
     const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),r=Math.hypot(x,z);
@@ -156,7 +156,7 @@ try{
    openSolidMeshes,minCapDot,maxRibExceed,maxRibRadius,
   };
  });
- assert(umbrellaGeometry.validTris===600&&umbrellaGeometry.degenTris===0,JSON.stringify(umbrellaGeometry));
+ assert(umbrellaGeometry.validTris===2700&&umbrellaGeometry.degenTris===0,JSON.stringify(umbrellaGeometry));
  assert(umbrellaGeometry.canopyCastShadow&&umbrellaGeometry.canopyReceiveShadow,JSON.stringify(umbrellaGeometry));
  assert(umbrellaGeometry.rimClosed&&umbrellaGeometry.rimCurveClosed&&umbrellaGeometry.rimSeamPosGap<1e-6&&umbrellaGeometry.rimSeamNormGap<1e-6,JSON.stringify(umbrellaGeometry));
  assert(umbrellaGeometry.openSolidMeshes===0&&umbrellaGeometry.minCapDot>1-1e-6,JSON.stringify(umbrellaGeometry));
