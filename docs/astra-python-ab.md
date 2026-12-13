@@ -1,3 +1,5 @@
+> 本文记录历史工坊版本的对照实验。涉及 web 目录的脚本随工坊一并归档。
+
 # AIRFORM Astra Python 本地验证
 
 ## 当前 Python GPU 版

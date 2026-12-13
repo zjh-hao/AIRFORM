@@ -70,8 +70,14 @@ export function wireStation(ctx,player,canvas,pipeline,params,opts={}){
   const gestureBtn=document.querySelector('#gesture-style');
   const drawBtn=document.querySelector('#draw-toggle');
   const hudBtn=document.querySelector('#hud-toggle');
-  const workshopLink=document.querySelector('#workshop-link');
-  if(workshopLink&&location.pathname.startsWith('/scene'))workshopLink.hidden=false;
+  const menuLink=document.querySelector('#menu-link');
+  if(menuLink && location.pathname.startsWith('/scene/')){
+    menuLink.hidden=false;
+    menuLink.addEventListener('click',event=>{
+      event.preventDefault();
+      location.replace(menuLink.href);
+    });
+  }
   const worldLink=document.querySelector('#world-switch');
   if(worldLink)worldLink.href=worldLink.getAttribute('href').split('?')[0]+location.search;
 
@@ -86,8 +92,8 @@ export function wireStation(ctx,player,canvas,pipeline,params,opts={}){
     scene,camera,canvas,
     inkCanvas:document.querySelector('#magic-ink'),
     effects,feedback,
-    onWalkPalm:(hand,now,world)=>{
-      if(walkEnabled && !document.hidden && palmWalk.observe(hand,now,world)) player.jump();
+    onWalkPalm:(sample,now)=>{
+      if(walkEnabled && !document.hidden && palmWalk.observe(sample,now)) player.jump();
     },
     onHeadPose:(pose,now)=>{
       if(headEnabled){headLook.observe(pose,now);showHeadStatus();}
@@ -108,6 +114,8 @@ export function wireStation(ctx,player,canvas,pipeline,params,opts={}){
     },
   });
 
+  // End the camera lease when returning to the menu or switching worlds.
+  addEventListener('pagehide',()=>{if(bridge.isAstraRunning())void bridge.stopAstra(true);},{once:true});
   function reset(){for(const a of adapters)a.reset();bridge.resetStrokes();effects.reset();placement.select(null);feedback('天气与魔法已重置');}
   function home(){player.fly=false;player.vel.set(0,0,0);player.keys.clear();player.setPose(homePose.x,homePose.z,homePose.yaw,homePose.pitch);placement.select(null);feedback(opts.homeFeedback??'已回到花店门口');}
   const petals=['petals-fall','petals-soft','petals-glint'].map(n=>scene.getObjectByName(n)).filter(Boolean);

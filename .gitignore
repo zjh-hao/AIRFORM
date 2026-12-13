@@ -2,8 +2,6 @@
 /.venv/
 /.cache/
 /local-output/
-/web/node_modules/
-/web/dist/
 __pycache__/
 *.py[cod]
 *.log

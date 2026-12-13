@@ -104,12 +104,12 @@ def main():
     args = parser.parse_args()
     root = args.root.resolve()
     sys.path.insert(0, str(root))
-    from backend.astra.server import CaptureManager, DIST, IsolatedAstra, WorkshopServer, handler_for
+    from backend.astra.server import CaptureManager, MENU, IsolatedAstra, WorkshopServer, handler_for
 
     factory = IsolatedAstra if args.live else lambda: Replay(root / '.cache/woman_hands.jpg')
     manager = CaptureManager(factory, **({'tracked': True} if args.tracked else {}))
 
-    class Handler(handler_for(manager, DIST, args.port)):
+    class Handler(handler_for(manager, MENU, args.port)):
         def do_GET(self):
             if self.path == '/__ab_clock':
                 if self._check_host():
@@ -122,7 +122,7 @@ def main():
                 super().log_request(code, size)
 
     with WorkshopServer(('127.0.0.1', args.port), Handler) as server:
-        print(f'Local A/B endpoint: http://127.0.0.1:{args.port}/?input=astra', flush=True)
+        print(f'Local A/B endpoint: http://127.0.0.1:{args.port}/scene/?input=astra', flush=True)
         try:
             server.serve_forever(poll_interval=.2)
         except KeyboardInterrupt:

@@ -78,3 +78,18 @@ export function isMoonStroke(strokes) {
   if (tip<2 || tip>line.length-3 || gap(line[0],line.at(-1))>0.42*gap(line[0],line[tip])) return false;
   return crescent(arc(line.slice(0,tip+1)),arc(line.slice(tip)));
 }
+
+// Standalone static previews do not run backend/astra/scene_sketch.py.
+export function offlineMoon(strokes, viewport) {
+  if (viewport) {
+    const [width, height] = viewport;
+    const aspect = width / height;
+    strokes = strokes.map(s => s.map(([x,y]) => [
+      Math.round((x / width * 2 - 1) * aspect * 1000) / 1000,
+      Math.round((1 - y / height * 2) * 1000) / 1000,
+    ]));
+  }
+  if (!isMoonStroke(strokes)) return null;
+  return { recognized:true, kind:'pattern', type:'moon', label:'moon', displayName:'月亮',
+    model:'geometric-moon', confidence:.9, usedFallback:false };
+}

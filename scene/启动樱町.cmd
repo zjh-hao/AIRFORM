@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-if exist "..\.venv\Scripts\python.exe" if exist "..\web\dist\index.html" goto astra
+if exist "..\.venv\Scripts\python.exe" if exist "..\backend\astra\server.py" goto astra
 where node.exe >nul 2>&1
 if not errorlevel 1 goto node
 where py.exe >nul 2>&1

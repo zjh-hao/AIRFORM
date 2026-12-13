@@ -1,96 +1,81 @@
 <!doctype html>
 <html lang="zh-CN">
-<meta charset="utf-8">
-<meta name="description" content="打开支持 Astra RGB-D 的 AIRFORM 樱町和镜湖场景。">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AIRFORM · 选择场景</title>
-<link rel="icon" href="./web/public/airform.svg">
-<style>
-  :root { color-scheme: dark; font: 16px/1.65 system-ui, sans-serif; background: #101318; color: #eeefe7; }
-  body { min-height: 95vh; display: grid; place-items: center; margin: 0; }
-  main { width: min(34rem, 86vw); }
-  h1 img { width: 1em; margin-right: .45em; }
-  a { color: #d8fa43; text-underline-offset: .3em; }
-  #worlds { display: flex; gap: .8rem; margin: 1rem 0 0; }
-  #worlds[hidden] { display: none; }
-  #worlds a { flex: 1; padding: .8rem 1rem; border: 1px solid #d8fa4380; border-radius: .6rem; text-align: center; text-decoration: none; font-weight: 600; }
-  #worlds a:hover, #worlds a:focus-visible { background: #d8fa431f; }
-  #reconnect { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0; text-decoration: underline; text-underline-offset: .3em; }
-  #help { color: #c1c7cf; font-size: .92rem; }
-  #help strong { color: #eeefe7; }
-</style>
-<main>
-  <h1><img src="./web/public/airform.svg" alt="">AIRFORM · 选择场景</h1>
-  <p id="status" role="status">正在连接本地服务…</p>
-  <!-- One scene at a time: pick the world here, so 镜湖 never waits behind a loading 樱町. -->
-  <nav id="worlds" aria-label="选择场景" hidden>
-    <a href="http://127.0.0.1:4297/scene/?input=astra">进入樱町</a>
-    <a href="http://127.0.0.1:4297/scene/lake.html?input=astra">进入镜湖</a>
-  </nav>
-  <div id="actions" hidden>
-    <a id="launch" href="airform-v11://start">启动 AIRFORM v11</a>
-    <p id="help">如果浏览器没有反应，请在本文件夹双击 <strong>AIRFORM.cmd</strong>，并保持启动窗口打开。</p>
-    <button type="button" id="reconnect">重新检测</button>
-  </div>
-  <noscript><a href="http://127.0.0.1:4297/scene/?input=astra">进入樱町</a> · <a href="http://127.0.0.1:4297/scene/lake.html?input=astra">进入镜湖</a></noscript>
-</main>
-<script>
-  const origin = 'http://127.0.0.1:4297';
-  const statusLine = document.getElementById('status');
-  const launch = document.getElementById('launch');
-  const worlds = document.getElementById('worlds');
-  const actions = document.getElementById('actions');
-  const reconnect = document.getElementById('reconnect');
-  let generation = 0;
-  // Open the chosen world in this tab, so only one scene page ever runs.
-  for (const link of worlds.querySelectorAll('a')) {
-    link.addEventListener('click', event => { event.preventDefault(); location.replace(link.href); });
-    link.addEventListener('auxclick', event => event.preventDefault());
-  }
-
-  function ready() {
-    return new Promise(resolve => {
-      const marker = new Image();
-      const timer = setTimeout(() => resolve(false), 1200);
-      marker.onload = marker.onerror = () => {
-        clearTimeout(timer);
-        resolve(marker.naturalWidth === 7 && marker.naturalHeight === 3);
-      };
-      marker.src = `${origin}/scene/assets/airform-v11-ready.svg?t=${Date.now()}`;
-    });
-  }
-
-  function showWorlds() {
-    actions.hidden = true;
-    statusLine.textContent = '本地服务已连接';
-    worlds.hidden = false;
-    worlds.querySelector('a').focus();
-  }
-
-  async function connect(starting = false) {
-    const current = ++generation;
-    statusLine.textContent = starting ? '正在等待 AIRFORM 启动…' : '正在连接本地服务…';
-    const deadline = Date.now() + (starting ? 30000 : 1800);
-    do {
-      const available = await ready();
-      if (current !== generation) return;
-      if (available) return showWorlds();
-      if (Date.now() >= deadline) break;
-      await new Promise(resolve => setTimeout(resolve, 650));
-    } while (current === generation);
-    if (current !== generation) return;
-    actions.hidden = false;
-    statusLine.textContent = starting
-      ? '仍未连接到本地服务，请用 AIRFORM.cmd 启动。'
-      : '未连接到本地服务。点击下方启动链接，按提示允许浏览器打开应用。';
-  }
-
-  launch.addEventListener('click', () => void connect(true));
-  reconnect.addEventListener('click', () => void connect());
-  if (location.hash === '#running' && performance.getEntriesByType('navigation')[0]?.type !== 'reload') {
-    // Only skip probing on the launcher's initial navigation.
-    try { history.replaceState(null, '', location.href.split('#')[0]); } catch {}
-    showWorlds();
-  } else void connect();
-</script>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="在樱町和镜湖，用手势在三维场景中绘画。">
+  <title>AIRFORM · 选择场景</title>
+  <link rel="icon" href="./scene/assets/airform.svg">
+  <link rel="stylesheet" href="./scene/assets/menu/menu.css">
+  <script defer src="./scene/assets/menu/menu.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" width="0" height="0">
+    <defs>
+      <symbol id="arrow" viewBox="0 0 32 32">
+        <path d="M3 16h25M18 6l10 10-10 10"/>
+      </symbol>
+      <symbol id="petal" viewBox="0 0 40 40">
+        <path id="bloom" d="M20 18C11 13 13 5 18 2l2 4 2-4c5 3 7 11-2 16Z"/>
+        <use href="#bloom" transform="rotate(72 20 20)"/>
+        <use href="#bloom" transform="rotate(144 20 20)"/>
+        <use href="#bloom" transform="rotate(216 20 20)"/>
+        <use href="#bloom" transform="rotate(288 20 20)"/>
+      </symbol>
+      <symbol id="peaks" viewBox="0 0 40 40">
+        <path d="M2 24 14 8l12 16m-6-8 7-9 11 17M3 28h34M9 33h22M16 38h8"/>
+      </symbol>
+    </defs>
+  </svg>
+  <header>
+    <h1><img src="./scene/assets/airform.svg" alt="">AIRFORM<span class="sr-only"> · 选择场景</span></h1>
+    <div class="toolbar">
+      <button id="status" aria-live="polite" aria-haspopup="dialog">连接中</button>
+      <button id="guide" class="text" aria-haspopup="dialog" aria-label="操作指南">
+        <svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>操作指南
+      </button>
+      <button id="fullscreen" title="全屏" aria-label="全屏">
+        <svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg>
+      </button>
+    </div>
+  </header>
+  <main>
+    <nav id="worlds" aria-label="选择场景">
+      <a class="town" href="http://127.0.0.1:4297/scene/?input=astra" aria-label="进入樱町" aria-keyshortcuts="1">
+        <span class="view"></span>
+        <span class="caption">
+          <span class="title"><span class="name">樱町</span><svg class="stamp" viewBox="0 0 40 40"><use href="#petal"/></svg>
+            <span class="roman" lang="en">Sakuramachi</span>
+          </span>
+          <span class="enter"><svg viewBox="0 0 32 32"><use href="#arrow"/></svg></span>
+        </span>
+      </a>
+      <a class="lake" href="http://127.0.0.1:4297/scene/lake.html?input=astra" aria-label="进入镜湖" aria-keyshortcuts="2">
+        <span class="view"></span>
+        <span class="caption">
+          <span class="title"><span class="name">镜湖</span><svg class="stamp" viewBox="0 0 40 40"><use href="#peaks"/></svg>
+            <span class="roman" lang="en">Mirror Lake</span>
+          </span>
+          <span class="enter"><svg viewBox="0 0 32 32"><use href="#arrow"/></svg></span>
+        </span>
+      </a>
+    </nav>
+  </main>
+  <dialog id="help" aria-labelledby="guide-title">
+    <form method="dialog"><button aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg></button></form>
+    <h2 id="guide-title">操作指南</h2>
+    <p>点击画面进入场景，也可按 <kbd>1</kbd> 进入樱町，按 <kbd>2</kbd> 进入镜湖。</p>
+    <h3>用手势作画</h3>
+    <p>进入场景后点「Astra 隔空」。右手食指定位，左手握拳落笔，张开收笔。可在 3 秒内接着画。</p>
+    <p>试试横着画一个 ∞ 召唤蝴蝶。右手对准生成物，握拳稍停后移动，张掌放下。</p>
+    <h3>用鼠标作画</h3>
+    <p>按 <kbd>G</kbd> 开启手绘，按住左键绘画，滚轮调整距离。点击「手势百科」可查看全部画法。</p>
+  </dialog>
+  <dialog id="startup" aria-labelledby="service-title">
+    <form method="dialog"><button aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg></button></form>
+    <h2 id="service-title">连接本地服务</h2>
+    <p id="hint" role="status">启动后即可进入场景。如果浏览器没有反应，请双击项目目录中的 <strong>AIRFORM.cmd</strong>。</p>
+    <div class="actions"><a id="launch" href="airform-v11://start">启动 AIRFORM</a><button id="reconnect">重新检测</button></div>
+  </dialog>
+</body>
 </html>

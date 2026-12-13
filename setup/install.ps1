@@ -1,4 +1,4 @@
-# Install workshop dependencies, prepare models and register the Windows launcher.
+# Prepare the RGB-D backend, local scene assets and Windows launcher.
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Push-Location -LiteralPath $root
@@ -7,8 +7,6 @@ function Invoke-Checked([string]$program, [string[]]$arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$program failed with exit code $LASTEXITCODE" }
 }
 try {
-    $npm = (Get-Command npm.cmd -ErrorAction Stop).Source
-    Invoke-Checked 'node' @('-e', "if(Number(process.versions.node.split('.')[0])<24)throw Error('Install Node.js 24 or newer')")
     $python = Join-Path $root '.venv\Scripts\python.exe'
     if (!(Test-Path -LiteralPath $python)) {
         if ($env:AIRFORM_PYTHON) { Invoke-Checked $env:AIRFORM_PYTHON @('-m','venv','.venv') }
@@ -22,10 +20,11 @@ try {
     if ($env:OPENNI2_REDIST64 -and (Test-Path -LiteralPath (Join-Path $env:OPENNI2_REDIST64 'OpenNI2.dll'))) {
         Set-Content -LiteralPath (Join-Path $root '.cache/openni2-runtime.txt') -Value $env:OPENNI2_REDIST64 -Encoding UTF8
     }
-    Invoke-Checked $npm @('--prefix','web','ci','--no-audit','--no-fund')
-    Invoke-Checked $npm @('--prefix','web','run','build')
-    foreach ($asset in @('index.html','astra-python-ready.svg','tracking-worker.js','assets/hand_landmarker.task')) {
-        if (!(Test-Path -LiteralPath (Join-Path $root "web/dist/$asset"))) { throw "Missing built asset: $asset" }
+    foreach ($asset in @('AIRFORM.html','scene/index.html','scene/lake.html','scene/assets/airform-v11-ready.svg',
+                         'scene/assets/airform.svg','scene/assets/menu/menu.css','scene/assets/menu/menu.js',
+                         'scene/assets/menu/town.webp','scene/assets/menu/lake.webp',
+                         'scene/src/main.js','scene/src/lake-main.js','scene/vendor/three-r170/build/three.module.js')) {
+        if (!(Test-Path -LiteralPath (Join-Path $root $asset) -PathType Leaf)) { throw "Missing scene asset: $asset" }
     }
     Invoke-Checked $python @('backend/workshop_launcher.py','--register','--port','4297')
     Write-Host 'AIRFORM Astra Python is ready. Double-click AIRFORM.html.'

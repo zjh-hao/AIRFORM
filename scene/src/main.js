@@ -1,3 +1,4 @@
+import { loading } from './loading/screen.js';
 // Bootstrap: renderer, sky, context, module build, batching, main loop, HUD.
 import * as THREE from 'three';
 import * as L from './station/world/layout.js';
@@ -97,23 +98,21 @@ async function loadFonts() {
 // ------------------------------------------------------------------ build
 const errors = []; window.__errors = errors;
 const stats = { modules: {} }; window.__stats = stats;
-function setProgress(frac, label) {
-  const bar = $('bar'); if (bar) bar.style.transform = `scaleX(${frac})`;
-  const lab = $('loadlabel'); if (lab) lab.textContent = '正在载入樱丘站街区 · '+Math.round(frac*100)+'%';
-}
 const LABELS = {
-  environment: '地形と河川敷', street: '商店街の道', poles: '電柱と電線', railway: '線路と架線', station: '駅舎とホーム', plaza: '駅前広場',
-  shopsA: 'コンビニ・喫茶・花屋・書店', shopsB: '和菓子・よろず屋・ラーメン・自転車店', houses: '住宅街', sakura: '桜並木', trains: '電車',
-  crossing: '踏切', props: '自販機と小物', vehicles: '自転車と車', characters: '町の人々', petals: '花びら',
+  environment: '铺设河堤与地面', street: '铺设商店街', poles: '架设电线', railway: '铺设铁轨',
+  station: '搭建樱丘站', plaza: '布置站前广场', shopsA: '布置花店与书店', shopsB: '布置沿街小店',
+  houses: '搭建住宅街', sakura: '栽种樱树', trains: '调度列车', crossing: '设置铁路道口',
+  props: '摆放街边小物', vehicles: '停放单车与汽车', characters: '迎来行人', petals: '让樱花飘落',
 };
 
 async function build() {
+  loading.progress(4, '准备车站招牌');
   await loadFonts();
   const list = MODULES;
   let i = 0;
   for (const name of list) {
     if (leaving) return;
-    setProgress(i / (list.length + 1), `${LABELS[name] || name} を準備中…`);
+    loading.progress(8 + Math.round(75 * i / list.length), LABELS[name]);
     await new Promise(r => setTimeout(r, 0));
     const t0 = performance.now();
     try {
@@ -128,14 +127,14 @@ async function build() {
     }
     i++;
   }
-  setProgress(list.length / (list.length + 1), '仕上げ中…');
+  loading.progress(83, '准备街景光影');
   await new Promise(r => setTimeout(r, 0));
   if (leaving) return;
   const wm = ctx.wires.build(); if (wm) { scene.add(wm); ctx.wires.setResolution(pipeline.size.x, pipeline.size.y); }
   const b = params.get('batch') === '1' ? batchStatic(ctx.staticRoot) : batchStatic2(ctx.staticRoot, { mat: ctx.mat });
   stats.batch = b;
   try { renderer.compile(scene, camera); } catch (e) { console.warn(e); }
-  setProgress(1, '');
+  loading.progress(94, '绘制站前街景');
 }
 
 // ------------------------------------------------------------------ player / camera
@@ -201,7 +200,10 @@ async function start(){
   if(params.has('cam'))parseCam(params.get('cam'));else player.setPose(florist.x,florist.z,florist.yaw,florist.pitch);
   player.enabled=!SHOT;
   if(simT>0)window.__sim(simT);else stepUpdates(0,0);
-  $('loadlabel').hidden=true;requestAnimationFrame(frame);
+  const now = await new Promise(requestAnimationFrame);
+  if (leaving) return;
+  frame(now);
+  await loading.finish();
   let count=0;function ready(){if(++count>6)window.__ready=true;else requestAnimationFrame(ready);}requestAnimationFrame(ready);
 }
-start().catch(e=>{console.error(e);$('loadlabel').hidden=true;$('fatal').hidden=false;$('fatal').textContent='街区载入失败 · '+e.message;});
+start().catch(e=>{console.error(e);loading.close();$('fatal').hidden=false;$('fatal').textContent='街区载入失败 · '+e.message;});

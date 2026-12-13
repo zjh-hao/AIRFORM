@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#233139">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./src/style.css">
+  <link rel="stylesheet" href="./src/loading/screen.css">
   <link rel="stylesheet" href="./assets/station-fonts/fonts.css">
   <script type="importmap">{"imports":{"three":"./vendor/three-r170/build/three.module.js","three/addons/":"./vendor/three-r170/addons/"}}</script>
   <script>/* Opened by double-click: modules cannot load from file://, so say how to start it. */if(location.protocol==="file:")addEventListener("DOMContentLoaded",()=>{const f=document.getElementById("fatal"),a=document.createElement("a");document.getElementById("loadlabel").hidden=true;a.href="../AIRFORM.html";a.textContent="AIRFORM.html";a.style.color="#ffd9a8";f.append("直接双击网页文件无法载入场景。请双击 AIRFORM 文件夹里的 ",a,"，或 scene 文件夹里的「启动樱町.cmd」，进入后点「去镜湖」/「去樱町」切换场景。");f.hidden=false;});</script>
@@ -27,7 +28,7 @@
       <button id="home" title="回花店（R）">回花店</button><button id="reset" title="清空天气与魔法（Delete）">重置</button>
       <button id="move" title="移动雨伞（M）">移伞</button><button id="mute" title="切换声音" aria-pressed="false">声音开</button><button id="hide" title="隐藏界面（H）">隐界面</button>
       <a id="world-switch" class="world-link" href="./lake.html" title="切换到镜湖：林间湖泊、栈桥与小木屋">去镜湖</a>
-      <a id="workshop-link" href="/?input=astra" hidden title="返回 AIRFORM 主工坊">返回工坊</a>
+      <a id="menu-link" class="world-link" href="/" hidden>场景选择</a>
     </div>
     <div id="reticle" aria-hidden="true"></div>
     <div id="status" role="status" aria-live="polite"></div>
@@ -63,7 +64,23 @@
     </nav>
     <div id="metrics" hidden></div>
   </div>
-  <div id="loadlabel" role="status">正在载入樱丘站街区</div>
+  <section id="loadlabel" aria-label="正在载入樱町">
+    <header>
+      <span class="sketch-brand"><img src="./assets/airform.svg" alt="">AIRFORM</span>
+      <nav><a class="sketch-switch"></a><a class="sketch-menu" href="/" hidden>← 场景选择</a></nav>
+    </header>
+    <div class="sketch-page">
+      <h2>樱町</h2>
+      <span class="sketch-place" lang="en">Sakuramachi</span>
+      <canvas class="sketch-art" aria-hidden="true"></canvas>
+      <div class="sketch-meter">
+        <div class="sketch-track"><i></i></div>
+        <div class="sketch-progress"><span role="status">准备场景</span><b>0%</b></div>
+      </div>
+    </div>
+    <p class="sketch-tip">在空中横画 ∞，召唤凤蝶</p>
+  </section>
+  <script type="module" src="./src/loading/screen.js"></script>
   <div id="fatal" hidden></div>
   <script type="module" src="./src/main.js"></script>
 </body>

@@ -1,6 +1,6 @@
 # 作品素材来源与使用许可
 
-网页使用本地 WebP 图集，原始 GLB 位于 [`assets/holograms/`](../assets/holograms/)。每件素材及其衍生图集保留各自的作者和使用条件。
+入口使用樱町和镜湖的实机截图。场景许可见 [第三方声明](../THIRD_PARTY_NOTICES.md) 及 [场景许可证目录](../scene/assets/licenses/)。旧工坊的本地 WebP 图集与原始 GLB 均已归档，以下保留历史署名。
 
 ## 掌上全息写实科技素材
 

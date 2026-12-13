@@ -1,3 +1,4 @@
+import { loading } from './loading/screen.js';
 // 镜湖绘境 bootstrap: a calm alpine lake (adapted from Luminous Lake, MIT)
 // sharing the Sakuramachi player, Astra RGB-D input, sketch magic and weather.
 import * as THREE from 'three';
@@ -51,14 +52,17 @@ const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 13
 camera.layers.enableAll();
 
 const errors = []; window.__errors = errors;
+// Five world-building stages, then lighting and the first render.
+const milestones = [6, 15, 37, 48, 57, 70, 92];
+let stageIndex = 0;
 async function progress(stage) {
-  $('loadlabel').textContent = '镜湖 · ' + stage;
+  loading.progress(milestones[stageIndex++] ?? 95, stage);
   // Let the browser paint and handle input between the one-time build stages.
   await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
 }
 function loadFailure(e) {
   console.error(e);
-  $('loadlabel').hidden = true;
+  loading.close();
   $('fatal').hidden = false;
   $('fatal').textContent = '湖畔载入失败 · ' + e.message;
 }
@@ -190,7 +194,7 @@ try {
   await progress('绘制湖面');
   world.render(0);
   timing.firstFrame = Math.round(performance.now());
-  $('loadlabel').hidden = true;
+  await loading.finish();
   requestAnimationFrame(frame);
   let readyFrames = 0;
   (function ready() { if (++readyFrames > 6) window.__ready = true; else requestAnimationFrame(ready); })();

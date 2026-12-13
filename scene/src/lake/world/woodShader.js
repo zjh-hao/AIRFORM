@@ -8,16 +8,33 @@
 //  - weathering: faces open to the sky bleach to silver-grey, the sides and
 //    undersides keep their brown; each piece weathers by its own amount;
 //  - grime in the corners and along the ends, darker wet wood near the water;
-//  - the raised grain of old boards, and a 5 mm worn round on every edge of a
-//    box, so the edges catch the light like real timber.
+//  - raised latewood, recessed screw heads and gently worn edges.
 import * as THREE from 'three';
+import { mulberry32 } from '../sim/rng.js';
+
+// A shared table of independent noise channels. Hardware filtering integrates
+// the narrowest fibres into the board colour at grazing angles and at distance.
+function grainNoise() {
+  const rand = mulberry32(1667);
+  const data = new Uint8Array(256 * 256 * 4);
+  for (let i = 0; i < data.length; i++) data[i] = rand() * 256;
+  const t = new THREE.DataTexture(data, 256, 256);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
+const grain = grainNoise();
 
 const VERT_PARS = /* glsl */`
 attribute vec3 woodBox;   // half extents of the box this vertex belongs to (object units), 0 if not a box
 varying vec3 vWoodL;      // position in the piece's frame, metres (x runs along the grain)
 varying vec3 vWoodH;      // half extents in that frame, metres
 varying vec3 vWoodN;      // normal in that frame
-varying vec3 vWoodRnd;    // the piece's own random numbers (hashed here: a hash of an interpolated seed would scramble per pixel)
+flat varying vec3 vWoodRnd;    // the piece's own random numbers (hashed here: a hash of an interpolated seed would scramble per pixel)
 varying float vWoodUp;    // how far the surface faces the sky
 varying float vWoodY;     // world height
 varying vec3 vWoodAx0;    // the frame's axes in view space (for the worn edges)
@@ -48,85 +65,116 @@ const VERT_BODY = /* glsl */`
   }`;
 
 const FRAG_PARS = /* glsl */`
+uniform sampler2D uGrain;
 uniform float uWoodTone;
 uniform float uWoodDry;
 varying vec3 vWoodL;
 varying vec3 vWoodH;
 varying vec3 vWoodN;
-varying vec3 vWoodRnd;
+flat varying vec3 vWoodRnd;
 varying float vWoodUp;
 varying float vWoodY;
 varying vec3 vWoodAx0;
 varying vec3 vWoodAx1;
 varying vec3 vWoodAx2;
-float wdHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-float wdNoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  return mix(mix(wdHash(i), wdHash(i + vec2(1, 0)), u.x), mix(wdHash(i + vec2(0, 1)), wdHash(i + vec2(1, 1)), u.x), u.y);
-}
-// 1D value noise: lines that run along the grain without the diamond artefacts of stretched 2D noise.
-float wdNoise1(float x) { float i = floor(x), f = fract(x); f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); return mix(wdHash(vec2(i, 0.37)), wdHash(vec2(i + 1.0, 0.37)), f); }
-// Ring coordinate at a point of the piece (r grows outward from the pith) and the knot weight there.
-float wdRings(vec3 L, vec3 rnd, out float knot) {
-  float along = L.x + rnd.x * 9.0;
-  vec2 cr = L.yz;
-  // The pith runs beside the board, tilting a little along it.
-  vec2 pith = vec2(mix(-0.3, 0.3, rnd.y), -0.05 - 0.13 * rnd.z) + vec2(0.03, 0.012) * along * (rnd.z - 0.5);
-  float r = length(cr - pith);
-  // The rings undulate slowly along the board (no 2D noise here: on 1 cm rings it shows as diamonds).
-  r += (wdNoise1(along * 0.9 + rnd.z * 31.0) - 0.5) * 0.014 + (wdNoise1(along * 3.7 + rnd.y * 17.0) - 0.5) * 0.0025;
-  // Knots: a branch that grew out through the board leaves a round eye on the
-  // broad face, every couple of metres on some boards; the rings swirl round it
-  // only close by.
-  float seg = floor(along * 0.47 + rnd.y);
-  float has = step(0.6, fract(rnd.x * 3.1 + seg * 0.37));
-  float kAlong = (fract(along * 0.47 + rnd.y) - 0.5) / 0.47;
-  float kz = mix(-0.08, 0.08, fract(rnd.z * 5.3 + seg * 0.61));
-  vec2 kd = vec2(kAlong / 0.026, (cr.y - kz) / 0.019);
-  float kk = dot(kd, kd);
-  knot = has * (1.0 - smoothstep(0.3, 1.0, kk));
-  r += has * exp(-kk * 0.6) * 0.006;
-  // Good years and lean ones: the ring width wanders with the radius.
-  return r * 105.0 + wdNoise1(r * 38.0 + rnd.x * 11.0) * 2.4 + wdNoise1(r * 160.0 + rnd.y * 7.0) * 0.5; // ~1 cm a year
+vec4 wdNoise(vec2 p) { return texture2D(uGrain, p / 256.0) - 0.5; }
+
+// Project a branch through the board. Displace the fibres to either side of
+// its heart, then use the local cross-section for the small rings inside it.
+float wdKnot(vec2 p, out vec2 eye) {
+  float cell = floor(p.x / 1.55);
+  vec3 seed = fract(vWoodRnd * vec3(5.3, 7.1, 3.7) + cell * vec3(0.47, 0.61, 0.39));
+  vec2 d = vec2(p.x - (cell + 0.32 + 0.36 * seed.z) * 1.55, p.y - (seed.y - 0.5) * 0.19);
+  float size = 0.008 + 0.018 * seed.z;
+  eye = vec2(d.x * 0.57, d.y + d.x * (seed.y - 0.5) * 0.38) / size;
+  float has = step(0.49, seed.x);
+  vec2 domain = d / vec2(0.10 + 3.0 * size, 3.5 * size);
+  float bend = exp(-dot(domain, domain)) * has;
+  float flow = d.y / sqrt(d.y * d.y + size * size * 0.15);
+  eye = mix(vec2(4.0), eye, has);
+  return size * bend * (0.12 - 0.88 * flow);
 }`;
 
 const COLOR = /* glsl */`#include <color_fragment>
-  float wdWeather = 0.0, wdLate = 0.0, wdNear = 0.0, wdRingAA = 1.0;
-  vec3 wdRnd = vWoodRnd;
+  float wdWeather, wdLate, wdHeight, wdNail = 0.0;
   {
-    float knot;
-    float rings = wdRings(vWoodL, wdRnd, knot);
-    // A smooth band profile (a sharp latewood edge is thinner than a pixel and breaks into dashes);
-    // rings finer than a few pixels (far off, or seen edge-on) fade to their average.
-    wdRingAA = 1.0 - smoothstep(0.1, 0.3, fwidth(rings));
-    wdLate = mix(0.3, pow(max(0.5 + 0.5 * sin(rings * 6.2831853), 0.0), 2.2) * mix(0.55, 1.15, wdNoise1(rings * 0.5 + wdRnd.z * 9.0)), wdRingAA);
-    wdNear = 1.0 - smoothstep(2.5, 12.0, length(vViewPosition));
-    float along = vWoodL.x + wdRnd.x * 9.0;
-    float across = dot(vWoodL.yz, vec2(1.0, 0.7));
-    float fibAA = 1.0 - smoothstep(0.18, 0.45, fwidth(across * 120.0));
-    float chkAA = 1.0 - smoothstep(0.25, 0.6, fwidth(across * 55.0));
-    float fib = mix(0.5, wdNoise1(across * 120.0 + wdNoise1(along * 0.9 + wdRnd.y * 13.0) * 3.0) * 0.6 + wdNoise1(across * 41.0 + along * 0.6 + 17.0) * 0.4, wdNear * fibAA);
-    // Bleached grey where the sky reaches, brown in the lee; each piece its own age.
-    wdWeather = clamp(mix(0.3, 0.95, wdRnd.y) * (0.5 + 0.5 * smoothstep(-0.3, 0.85, vWoodUp)), 0.0, 1.0);
-    vec3 brown = mix(vec3(0.15, 0.088, 0.048), vec3(0.205, 0.128, 0.07), wdRnd.z);
-    vec3 grey = mix(vec3(0.2, 0.178, 0.152), vec3(0.275, 0.262, 0.24), wdRnd.x);
-    vec3 wood = mix(brown, grey, wdWeather);
-    wood *= mix(1.0, mix(0.58, 0.76, wdWeather), wdLate) * mix(0.93, 1.05, fib);
-    // Slow streaks of colour along the piece (sapwood and heartwood, uneven greying).
-    wood *= mix(0.86, 1.08, wdNoise1(along * 0.35 + wdRnd.z * 7.0) * 0.55 + wdNoise1(across * 7.0 + wdRnd.x * 5.0) * 0.45);
-    wood = mix(wood, mix(vec3(0.13, 0.08, 0.045), vec3(0.05, 0.03, 0.017), smoothstep(0.45, 0.9, knot)), knot * 0.9);
-    // Nail heads where long planks cross their stringers: two per crossing, rusted dark.
-    if (vWoodH.x > 1.2 && vWoodN.y > 0.5) {
-      float nx = vWoodL.x - clamp(floor(vWoodL.x / 1.05 + 0.5), -1.0, 1.0) * 1.05;
-      float nz = abs(abs(vWoodL.z) - 0.065);
-      float nd = length(vec2(nx, nz));
-      wood = mix(wood, vec3(0.045, 0.04, 0.036), (1.0 - smoothstep(0.0035, 0.0055, nd)));
-      wood *= 1.0 - (1.0 - smoothstep(0.005, 0.02, nd)) * 0.25; // rust stain round it
+    vec3 rnd = vWoodRnd;
+    float along = vWoodL.x + rnd.x * 12.0;
+    vec2 eye;
+    float bend = wdKnot(vec2(along, vWoodL.z), eye);
+    vec2 cr = vWoodL.yz;
+    cr.y += bend;
+    // A board cuts a gently wandering, tapered log at a bias. Broad cathedral
+    // cuts and narrow quarter-sawn stripes meet continuously at the edges.
+    vec2 pith = vec2(-0.095 - 0.11 * rnd.z, (rnd.x - 0.5) * 0.54);
+    pith += vWoodL.x * (rnd.yz - 0.5) * vec2(0.075, 0.115);
+    vec2 phase = vec2(along, cr.y + cr.x * 0.67) + rnd.yz;
+    vec4 drift = wdNoise(phase * vec2(1.35, 4.0));
+    vec4 swell = wdNoise(phase * vec2(7.0, 18.0));
+    float wander = 0.011 * sin(along * 3.9 + 3.0 * rnd.y) + 0.009 * drift.x + 0.0021 * swell.x;
+    float radius = length(cr - pith) + wander + 0.24 * bend;
+    float across = phase.y + 0.39 * wander + 0.23 * radius;
+    vec2 uv = vec2(along, across);
+    vec4 streak = wdNoise(uv * vec2(4.8, 76.0));
+    vec4 strand = wdNoise(uv * vec2(13.0, 318.0));
+    vec4 fine = wdNoise(uv * vec2(67.0, 790.0));
+    vec4 pore = wdNoise(uv * vec2(410.0, 1230.0));
+
+    // Annual bands differ in width and density. Fade to their mean before
+    // they can alias. Shorter, broken fibres continue through the latewood.
+    // A cross cut exposes the concentric rings of the post, without the
+    // long grooves that run down its sides.
+    float endCut = smoothstep(0.62, 0.96, abs(vWoodN.x));
+    vec2 centre = (rnd.yz - 0.5) * min(vWoodH.yz, vec2(0.16)) * 1.6;
+    radius = mix(radius, length(vWoodL.yz - centre) + 0.0017 * swell.r, endCut);
+    float rings = radius * (133.0 + 36.0 * rnd.y) + 0.075 * strand.r + 0.14 * streak.r;
+    rings += 0.49 * sin(1.06 * rings + rnd.x * 8.0) + 0.11 * sin(2.41 * rings);
+    float aa = 1.0 - smoothstep(0.14, 0.52, fwidth(rings));
+    float band = 0.5 + 0.5 * sin(6.2831853 * rings);
+    wdLate = mix(0.26, band * band * band * band * (0.89 + streak.b + strand.g * 0.45), aa);
+    float fibre = 0.33 * streak.y + 0.46 * strand.y + 0.48 * fine.z + 0.36 * pore.x;
+    float split = smoothstep(0.23, 0.44, strand.b + 0.25 * fine.y) * smoothstep(-0.1, 0.27, streak.z);
+    fibre *= 1.0 - 0.73 * endCut;
+    split *= 1.0 - endCut;
+    float pits = smoothstep(0.23, 0.51, fine.r + pore.z * 0.45);
+
+    wdWeather = clamp(0.14 + 0.37 * rnd.y + 0.13 * vWoodUp + 0.30 * drift.g + 0.24 * streak.r, 0.0, 0.8);
+    vec3 cedar = mix(vec3(0.177, 0.085, 0.040), vec3(0.288, 0.164, 0.078), rnd.z);
+    vec3 silver = mix(vec3(0.195, 0.154, 0.117), vec3(0.30, 0.258, 0.214), rnd.x);
+    vec3 wood = mix(cedar, silver, wdWeather);
+    wood *= (1.08 + fibre + 0.25 * drift.b + 0.17 * swell.g) * (1.0 - 0.44 * split - 0.26 * pits);
+    wood *= mix(vec3(1.0), vec3(0.60, 0.49, 0.40), wdLate);
+    wdHeight = 0.00021 * wdLate + 0.00031 * fibre - 0.00043 * split - 0.00014 * pits;
+
+    float kr = length(eye * vec2(1.0, 1.0 + 0.13 * sin(eye.x * 3.5))) + 2.0 * endCut + 0.17 * streak.x + 0.10 * strand.y;
+    float crack = (1.0 - smoothstep(0.01, 0.09, abs(eye.y + 0.12 * sin(eye.x * 4.0) + 0.13 * strand.g)))
+                  * (1.0 - smoothstep(0.5, 1.9, kr));
+    float knot = 1.0 - smoothstep(0.75, 1.17, kr);
+    float outline = 1.0 - smoothstep(0.015, 0.17, abs(kr - 0.96));
+    float knotBand = sin(kr * 24.0 + eye.y * 2.4) * (1.0 - smoothstep(0.04, 0.23, fwidth(kr)));
+    float heart = smoothstep(0.08, 0.68, kr) * (0.61 + 0.23 * knotBand + 0.35 * fibre);
+    wood = mix(wood, wood * vec3(0.94, 0.68, 0.46) * (0.24 + heart), knot);
+    wood *= 1.0 - 0.44 * outline - 0.43 * crack;
+    wdHeight -= 0.00045 * outline + 0.00028 * knot;
+
+    // Twin countersunk fasteners only on the deck boards, with a dark
+    // compressed rim, recessed slot and a polished edge on each head.
+    if (vWoodH.x > 1.2 && vWoodH.z < 0.13 && vWoodN.y > 0.9) {
+      float span = vWoodH.x > 2.0 ? 1.24 : 1.05;
+      vec2 q = vec2(vWoodL.x - round(vWoodL.x / span) * span, abs(vWoodL.z) - 0.065);
+      q += (rnd.xy - 0.5) * 0.008;
+      float d = length(q);
+      float px = clamp(fwidth(d) * 0.55, 0.0003, 0.004);
+      float rim = 1.0 - smoothstep(0.005 - px, 0.007 + px, d);
+      wdNail = 1.0 - smoothstep(0.0046 - px, 0.0046 + px, d);
+      float angle = rnd.y * 10.0 + sign(vWoodL.z);
+      float slot = abs(dot(q, vec2(cos(angle), sin(angle))));
+      float groove = 1.0 - smoothstep(0.00035, 0.0006 + px, slot);
+      vec3 head = vec3(0.11, 0.089, 0.068) * (1.0 - 0.80 * groove + 0.38 * smoothstep(0.002, 0.004, d));
+      wood *= mix(vec3(0.67, 0.49, 0.36), vec3(1.0), smoothstep(0.004, 0.021, d + strand.x * 0.004));
+      wood = mix(wood * (1.0 - 0.82 * rim), head, wdNail);
+      wdHeight += 0.0008 * (wdNail * (1.0 - 0.4 * groove) - rim);
     }
-    // Seasoning checks: thin dark splits along the grain on the weathered faces.
-    float chk = smoothstep(0.88, 0.97, wdNoise1(across * 55.0 + 3.1)) * smoothstep(0.45, 0.75, wdNoise1(along * 0.8 + floor(across * 55.0) * 0.37));
-    wood *= 1.0 - chk * 0.55 * wdWeather * wdNear * chkAA;
     // Grime gathers in the corners and toward the ends of a box.
     if (vWoodH.x > 0.0) {
       vec3 dd = vWoodH - abs(vWoodL);
@@ -138,29 +186,29 @@ const COLOR = /* glsl */`#include <color_fragment>
     // Wet and green-stained where the lake reaches it.
     float wet = 1.0 - smoothstep(0.05, 0.45, vWoodY + uWoodDry);
     wood *= mix(1.0, 0.55, wet);
-    wood = mix(wood, wood * vec3(0.7, 0.95, 0.62), smoothstep(0.1, -0.4, vWoodY + uWoodDry));
+    wood = mix(wood, wood * vec3(0.7, 0.95, 0.62), 1.0 - smoothstep(-0.4, 0.1, vWoodY + uWoodDry));
     diffuseColor.rgb = wood * uWoodTone;
   }`;
 
 const ROUGH = /* glsl */`#include <roughnessmap_fragment>
-  roughnessFactor = clamp(roughnessFactor * mix(0.9, 1.1, wdWeather) * mix(1.0, 0.9, wdLate), 0.4, 1.0);
-  roughnessFactor = mix(roughnessFactor, 0.45, 1.0 - smoothstep(0.05, 0.45, vWoodY + uWoodDry));`;
+  roughnessFactor = clamp(roughnessFactor * (0.86 + 0.19 * wdWeather - 0.12 * wdLate), 0.4, 1.0);
+  roughnessFactor = mix(roughnessFactor, 0.45, 1.0 - smoothstep(0.05, 0.45, vWoodY + uWoodDry));
+  roughnessFactor = mix(roughnessFactor, 0.44, wdNail);`;
 
 const NORMAL = /* glsl */`#include <normal_fragment_maps>
   {
-    // Raised grain on old boards: the latewood stands proud of the worn earlywood.
-    float k1, k2;
-    float e = 0.0015;
-    float h0 = pow(max(0.5 + 0.5 * sin(wdRings(vWoodL, wdRnd, k1) * 6.2831853), 0.0), 3.0);
-    float hy = pow(max(0.5 + 0.5 * sin(wdRings(vWoodL + vec3(0.0, e, 0.0), wdRnd, k2) * 6.2831853), 0.0), 3.0);
-    float hz = pow(max(0.5 + 0.5 * sin(wdRings(vWoodL + vec3(0.0, 0.0, e), wdRnd, k2) * 6.2831853), 0.0), 3.0);
-    vec2 g = vec2(hy - h0, hz - h0) / e * 0.00022 * wdWeather * wdNear * wdRingAA;
-    normal = normalize(normal - (vWoodAx1 * g.x + vWoodAx2 * g.y));
+    // Convert the height gradient in screen space to a surface gradient in
+    // view space. One evaluation covers the grain, checks, knots and nails.
+    vec3 sx = -dFdx(vViewPosition), sy = -dFdy(vViewPosition);
+    vec3 tx = cross(sy, normal), ty = cross(normal, sx);
+    float det = dot(sx, tx);
+    vec3 grad = (dFdx(wdHeight) * tx + dFdy(wdHeight) * ty) / max(abs(det), 1e-10);
+    normal = normalize(normal - sign(det) * clamp(grad, -0.35, 0.35));
     // Worn round edges: within a few millimetres of an edge the face turns toward it.
     if (vWoodH.x > 0.0) {
       vec3 dd = vWoodH - abs(vWoodL);
       vec3 an = abs(vWoodN);
-      const float R = 0.006;
+      const float R = 0.004;
       vec3 tilt = vec3(0.0);
       if (an.x < 0.5) tilt += vWoodAx0 * sign(vWoodL.x) * (1.0 - smoothstep(0.0, R, dd.x));
       if (an.y < 0.5) tilt += vWoodAx1 * sign(vWoodL.y) * (1.0 - smoothstep(0.0, R, dd.y));
@@ -176,7 +224,7 @@ const NORMAL = /* glsl */`#include <normal_fragment_maps>
 export function woodMaterial(base, axis, tone = 1) {
   const m = base.clone();
   // userData.dry: this timber stands on dry land, away from the splash zone.
-  const uniforms = { uWoodTone: { value: tone }, uWoodDry: { value: base.userData.dry ? 10 : 0 } };
+  const uniforms = { uGrain: { value: grain }, uWoodTone: { value: tone }, uWoodDry: { value: base.userData.dry ? 10 : 0 } };
   m.defines = { ...(m.defines || {}), WOOD_AXIS: axis };
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -189,7 +237,7 @@ export function woodMaterial(base, axis, tone = 1) {
       .replace('#include <roughnessmap_fragment>', ROUGH)
       .replace('#include <normal_fragment_maps>', NORMAL);
   };
-  m.customProgramCacheKey = () => 'lake-wood-v2-' + axis;
+  m.customProgramCacheKey = () => 'lake-wood-v3-' + axis;
   return m;
 }
 

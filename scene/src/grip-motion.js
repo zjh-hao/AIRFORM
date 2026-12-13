@@ -5,13 +5,6 @@ const OPEN_CONFIRM_MS = 120;
 const SETTLE_XY = .014, SETTLE_Z_MM = 14;
 const DRAG_XY = .008, DRAG_Z_MM = 8;
 
-export function palmSample(hand, depth) {
-  const joints = [0,5,9,13,17].map(i => hand?.[i]);
-  if (!joints.every(p => Number.isFinite(p?.x) && Number.isFinite(p?.y))) return null;
-  return {x:1-joints.reduce((n,p)=>n+p.x,0)/5, y:joints.reduce((n,p)=>n+p.y,0)/5,
-    z:Number.isFinite(depth?.palmMm) ? depth.palmMm : null};
-}
-
 export class GripMotion {
   constructor() { this.reset(); }
   reset() {

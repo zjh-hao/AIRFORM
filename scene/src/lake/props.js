@@ -6,6 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { PIER, DECK, RAIL, CABIN, SHORE, FIREPIT } from './layout.js';
 import { logUv, timberMaterials, fieldstoneMaterial, shingleMaterial, boardMaterial } from './world/timber.js';
 import { boulderGeometry, boulderMaterial, placedBoulder } from './world/boulder.js';
+import { createLanterns } from './world/lantern.js';
 import { createCampfire } from './world/campfire.js';
 import { buildCanoe, buildPaddle } from './world/craft.js';
 import { woodMaterial, tagWoodBox } from './world/woodShader.js';
@@ -90,7 +91,6 @@ export function createLakeProps({ heightAt }) {
   };
   // Round timber: bark on the firewood, seats and block; peeled logs on the cabin; growth rings on cut ends.
   const timber = timberMaterials();
-  const lanternGlass = new THREE.MeshStandardMaterial({ color: 0xffe6bf, emissive: 0xffa548, emissiveIntensity: 0.15, roughness: 0.3 });
   const windowGlass = new THREE.MeshStandardMaterial({ color: 0x1a2228, emissive: 0xffb15f, emissiveIntensity: 0, roughness: 0.05, metalness: 0.6, envMapIntensity: 1.4 });
   const box = (w, h, d, m, x, y, z, parent = group) => {
     const mesh = shade(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m));
@@ -104,15 +104,14 @@ export function createLakeProps({ heightAt }) {
   const planks = [];
   for (let z = PIER.zDeck + 0.165; z < PIER.zLand; z += 0.27) planks.push([0, z, PIER.w]);
   for (let z = DECK.z0 + 0.135; z < DECK.z1; z += 0.27) planks.push([0, z, DECK.x1 - DECK.x0]);
-  const plankMesh = shade(new THREE.InstancedMesh(new THREE.BoxGeometry(1, plankT, 0.24), mat.plank, planks.length));
+  const plankMesh = shade(new THREE.InstancedMesh(new RoundedBoxGeometry(PIER.w, plankT, 0.248, 1, 0.005), mat.plank, planks.length));
   const dummy = new THREE.Object3D(), tint = new THREE.Color();
   planks.forEach(([x, z, len], i) => {
     dummy.position.set(x + Math.sin(i * 7.31) * 0.03, top - plankT / 2, z);
-    dummy.rotation.set(0, Math.sin(i * 3.7) * 0.0045, 0);
-    dummy.scale.set(len, 1, 1);
+    dummy.rotation.set(0, Math.sin(i * 3.7) * 0.0045 * PIER.w / len, 0);
+    dummy.scale.set(len / PIER.w, 1, 1);
     dummy.updateMatrix();
     plankMesh.setMatrixAt(i, dummy.matrix);
-    plankMesh.setColorAt(i, tint.setHSL(0.075 + Math.sin(i * 1.9) * 0.008, 0.36, 0.33 + Math.sin(i * 5.3) * 0.045));
   });
   group.add(plankMesh);
 
@@ -171,7 +170,7 @@ export function createLakeProps({ heightAt }) {
   const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.2;
   const postSpots = [];
   for (const p of posts) if (!postSpots.some((q) => near(p, q)) && !lanternSpots.some((q) => near(p, q))) postSpots.push(p);
-  const postMesh = shade(new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, postH, 0.12), mat.post, postSpots.length));
+  const postMesh = shade(new THREE.InstancedMesh(new RoundedBoxGeometry(0.12, postH, 0.12, 1, 0.004), mat.post, postSpots.length));
   postSpots.forEach(([x, z], i) => {
     pierBounds.push(new THREE.Box3(new THREE.Vector3(x-0.06,top,z-0.06),new THREE.Vector3(x+0.06,top+postH,z+0.06)));
     dummy.position.set(x, top + postH / 2, z);
@@ -192,36 +191,20 @@ export function createLakeProps({ heightAt }) {
   }
 
   // ------------------------------------------------------------ lanterns
-  const lanterns = [];
-  const lantern = (x, y, z, parent = group) => {
-    const g = new THREE.Group();
-    g.position.set(x, y, z);
-    const cap = shade(new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.16, 4), mat.metal));
-    cap.position.y = 0.26; cap.rotation.y = Math.PI / 4;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.22), lanternGlass);
-    body.position.y = 0.07;
-    const base = shade(new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.04, 0.26), mat.metal));
-    base.position.y = -0.1;
-    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.32, 0.025), mat.metal);
-      bar.position.set(sx * 0.11, 0.07, sz * 0.11);
-      g.add(bar);
-    }
-    g.add(cap, body, base);
-    parent.add(g);
-    lanterns.push(g);
-    return g;
-  };
+  const lanterns = createLanterns();
   for (const s of [-1, 1]) {
     const lampPost = box(0.16, 1.75, 0.16, mat.post, s * dx, top + 0.875, dzN);
     pierBounds.push(new THREE.Box3().setFromObject(lampPost));
-    lantern(s * dx, top + 1.86, dzN);
+    lanterns.place(s * dx, top + 1.86, dzN, group);
     box(0.14, 1.35, 0.14, mat.post, s * rx, top + 0.675, PIER.railFrom);
-    lantern(s * rx, top + 1.46, PIER.railFrom);
+    lanterns.place(s * rx, top + 1.46, PIER.railFrom, group);
   }
   const deckLight = new THREE.PointLight(0xffb565, 0, 16, 1.6);
   deckLight.position.set(0, top + 2.1, DECK.z0 + 1.2);
-  group.add(deckLight);
+  // As at the deck, pool the pair into a single short-range light.
+  const entranceLight = new THREE.PointLight(0xffba73, 0, 5.5, 1.7);
+  entranceLight.position.set(0, top + 1.6, PIER.railFrom);
+  group.add(deckLight, entranceLight);
 
   // ------------------------------------------------------------ bench on the deck, facing the lake
   const bench = new THREE.Group();
@@ -479,9 +462,9 @@ export function createLakeProps({ heightAt }) {
     rail(x, 0.04, 0);
     rail(x, 0.03, 0.44);
   }
-  const porchLantern = lantern(W / 2 - 0.55, wallH - 0.62, D / 2 + CABIN.porch - 0.35, cabin);
-  const hook = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.3, 0.03), mat.metal);
-  hook.position.set(0, 0.42, 0);
+  const porchLantern = lanterns.place(W / 2 - 0.55, wallH - 0.73, D / 2 + CABIN.porch - 0.35, cabin);
+  const hook = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.165, 10), mat.metal);
+  hook.position.set(0, 0.395, 0);
   porchLantern.add(hook);
   const porchLight = new THREE.PointLight(0xffb062, 0, 14, 1.6);
   porchLight.position.set(W / 2 - 0.55, wallH - 0.75, D / 2 + CABIN.porch - 0.1);
@@ -728,9 +711,10 @@ export function createLakeProps({ heightAt }) {
       // Lantern flames breathe slowly; fast flicker over the whole bank read as the scene flickering.
       const flicker = 0.965 + 0.022 * Math.sin(time * 2.3) + 0.013 * Math.sin(time * 3.7 + 1.2);
       const glow = THREE.MathUtils.smoothstep(night, 0.15, 0.75);
-      lanternGlass.emissiveIntensity = 0.15 + glow * 2.8 * flicker;
+      lanterns.update(glow * flicker);
       windowGlass.emissiveIntensity = glow * 1.7 * flicker;
       deckLight.intensity = glow * 7 * flicker;
+      entranceLight.intensity = glow * 3.8 * flicker;
       porchLight.intensity = glow * 5.5 * flicker;
       roomLight.intensity = glow * 3;
       // The camp fire smoulders by day and lights the bank at night.

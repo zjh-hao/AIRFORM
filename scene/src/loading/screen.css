@@ -1,0 +1,113 @@
+#loadlabel {
+  --accent: #c74756;
+  --pad: clamp(24px, 4vw, 90px);
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  color: #273740;
+  background: #faf7ee;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  user-select: none;
+  color-scheme: light;
+}
+.world-lake #loadlabel { --accent: #167974; }
+#loadlabel[hidden], #loadlabel [hidden] { display: none; }
+#loadlabel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: .115;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 155 155' width='155' height='155' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Cpath filter='url(%23n)' d='M0 0h155v155H0z'/%3E%3C/svg%3E");
+}
+#loadlabel header, .sketch-brand, #loadlabel nav, .sketch-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#loadlabel header {
+  position: absolute;
+  inset: clamp(15px, 3.6vh, 48px) var(--pad) auto;
+  z-index: 1;
+}
+.sketch-brand { font-size: clamp(17px, 1.6vw, 28px); font-weight: 600; letter-spacing: .24em; gap: .65em; }
+.sketch-brand img { width: 1.64em; filter: brightness(0); opacity: .8; }
+#loadlabel nav { gap: 1.75em; font-size: 14px; }
+#loadlabel nav a { color: inherit; text-decoration: none; padding: 8px 0; }
+#loadlabel nav a:hover, #loadlabel nav a:focus-visible { color: var(--accent); }
+.sketch-page { text-align: center; }
+.sketch-page h2 {
+  margin: 0;
+  font: 600 clamp(38px, 6.6vh, 84px)/1.25 "Noto Serif SC", "Source Han Serif SC", "Songti SC", STZhongsong, serif;
+  letter-spacing: .17em;
+  text-indent: .17em;
+}
+.sketch-place {
+  display: block;
+  margin-top: .65em;
+  font-size: clamp(11px, 1.5vh, 17px);
+  letter-spacing: .38em;
+  text-indent: .38em;
+  font-weight: 600;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+.sketch-art {
+  width: min(94vw, 118vh, 1480px);
+  aspect-ratio: 1000 / 430;
+  height: auto;
+  margin: 1.7vh auto 2.5vh;
+}
+.sketch-meter { width: min(64vw, 43vh, 500px); margin: 0 auto; }
+.sketch-track {
+  height: 5px;
+  background: #413a3721;
+  clip-path: polygon(0 38%, 8% 10%, 66% 0, 100% 24%, 99.8% 81%, 54% 95%, 3% 100%, 0 78%);
+}
+.sketch-track i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  transform: scaleX(0);
+  transition: transform .24s ease-out;
+}
+.sketch-progress { margin-top: 11px; font-size: clamp(13px, 1.6vh, 18px); letter-spacing: .06em; }
+.sketch-progress b { font-variant-numeric: tabular-nums; font-size: 1.12em; font-weight: 600; }
+.sketch-tip {
+  position: absolute;
+  bottom: 5.6vh;
+  margin: 0;
+  letter-spacing: .09em;
+  font-size: clamp(13px, 1.65vh, 18px);
+}
+.sketch-tip::before, .sketch-tip::after { content: "✧"; margin: 0 1em; color: var(--accent); }
+@media (max-aspect-ratio: 4/5) {
+  .sketch-art { width: 109vw; margin: 5vh -4.5vw 6vh; }
+  .sketch-meter { width: 68vw; }
+  .sketch-tip { bottom: 12vh; }
+}
+@media (max-width: 580px) {
+  #loadlabel nav { gap: 1em; font-size: 12px; }
+  .sketch-brand { font-size: 14px; letter-spacing: .16em; }
+  .sketch-tip { letter-spacing: .03em; }
+}
+@media (max-height: 550px) {
+  .sketch-page h2 { font-size: 27px; }
+  .sketch-place { font-size: 9px; margin-top: 2px; }
+  .sketch-art { width: min(98vw, 110vh); margin: 0 auto 1vh; }
+  .sketch-progress { margin-top: 4px; font-size: 12px; }
+  .sketch-tip { bottom: 3vh; font-size: 12px; }
+}
+@media (max-height: 450px) and (max-width: 700px) {
+  #loadlabel header { top: 5px; }
+  .sketch-page h2 { margin-top: 24px; }
+  .sketch-art { width: min(98vw, 94vh); }
+  .sketch-tip { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sketch-track i { transition: none; }
+}

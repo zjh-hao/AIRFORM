@@ -182,7 +182,7 @@ class AstraTests(unittest.TestCase):
             m = CaptureManager(FakeCamera)
             server = ThreadingHTTPServer(('127.0.0.1', 0), lambda *args: None)
             port = server.server_address[1]
-            server.RequestHandlerClass = handler_for(m, directory, port)
+            server.RequestHandlerClass = handler_for(m, Path(directory, 'index.html'), port)
             t = threading.Thread(target=server.serve_forever, daemon=True)
             t.start()
             try:
@@ -338,7 +338,7 @@ class AstraTests(unittest.TestCase):
             m = CaptureManager(FakeCamera)
             server = ThreadingHTTPServer(('127.0.0.1', 0), lambda *args: None)
             port = server.server_address[1]
-            server.RequestHandlerClass = handler_for(m, directory, port, sketch_recognizer=recognizer)
+            server.RequestHandlerClass = handler_for(m, Path(directory, 'index.html'), port, sketch_recognizer=recognizer)
             t = threading.Thread(target=server.serve_forever, daemon=True)
             t.start()
             try:
@@ -458,7 +458,7 @@ class AstraTests(unittest.TestCase):
             server = ThreadingHTTPServer(('127.0.0.1', 0), lambda *args: None)
             server.daemon_threads = True
             port = server.server_address[1]
-            server.RequestHandlerClass = handler_for(m, directory, port)
+            server.RequestHandlerClass = handler_for(m, Path(directory, 'index.html'), port)
             t = threading.Thread(target=server.serve_forever, daemon=True)
             t.start()
             conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
@@ -514,11 +514,11 @@ class AstraTests(unittest.TestCase):
 
     def test_scene_static_routes_and_traversal_guard(self):
         with tempfile.TemporaryDirectory() as directory:
-            web_dir = Path(directory, 'web')
+            menu = Path(directory, 'AIRFORM.html')
             scene_dir = Path(directory, 'scene')
-            web_dir.mkdir()
             (scene_dir / 'src').mkdir(parents=True)
-            (web_dir / 'index.html').write_text('web-home', encoding='utf-8')
+            menu.write_text('select-world', encoding='utf-8')
+            (scene_dir / 'lake.html').write_text('lake', encoding='utf-8')
             (scene_dir / 'index.html').write_text('<h1>Sakuramachi</h1>', encoding='utf-8')
             (scene_dir / 'src' / 'main.js').write_text('export const ok = 1;\n', encoding='utf-8')
             (Path(directory) / 'secret.txt').write_text('top-secret', encoding='utf-8')
@@ -527,12 +527,24 @@ class AstraTests(unittest.TestCase):
             server = ThreadingHTTPServer(('127.0.0.1', 0), lambda *args: None)
             server.daemon_threads = True
             port = server.server_address[1]
-            server.RequestHandlerClass = handler_for(m, web_dir, port, scene_directory=scene_dir)
+            server.RequestHandlerClass = handler_for(m, menu, port, scene_directory=scene_dir)
             t = threading.Thread(target=server.serve_forever, daemon=True)
             t.start()
             conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
             try:
                 host = {'Host': f'127.0.0.1:{port}'}
+                for path in ('/', '/?input=astra', '/AIRFORM.html', '/index.html', '/scene/lake.html'):
+                    conn.request('GET', path, headers=host)
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.read(), b'lake' if path.endswith('lake.html') else b'select-world')
+
+                for path in ('/secret.txt', '/web/dist/index.html', '/web/index.html', '/backend/astra/server.py'):
+                    conn.request('GET', path, headers=host)
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 404)
+                    response.read()
+
                 conn.request('GET', '/scene?input=astra', headers=host)
                 r_redir = conn.getresponse()
                 r_redir.read()
@@ -590,7 +602,7 @@ class AstraTests(unittest.TestCase):
             server = ThreadingHTTPServer(('127.0.0.1', 0), lambda *args: None)
             server.daemon_threads = True
             port = server.server_address[1]
-            server.RequestHandlerClass = handler_for(m, directory, port)
+            server.RequestHandlerClass = handler_for(m, Path(directory, 'index.html'), port)
             t = threading.Thread(target=server.serve_forever, daemon=True)
             t.start()
             conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
@@ -613,6 +625,10 @@ class AstraTests(unittest.TestCase):
                 self.assertEqual(r_track.status, 200)
                 self.assertEqual(len(track_data['handDepths']), 1)
                 self.assertEqual(track_data['handDepths'][0]['tipMm'], 750.0)
+                self.assertEqual(track_data['gestures']['right']['palm']['z'], 750.0)
+                self.assertEqual(track_data['gestures']['right']['index'], 0)
+                self.assertIsNone(track_data['gestures']['right']['pinch'])
+                self.assertIsNone(track_data['gestures']['walk'])
 
                 for mode in ('color', 'depth', 'split'):
                     conn.request('GET', f'/api/astra/preview?session={sess}&mode={mode}', headers={'Host': headers['Host']})

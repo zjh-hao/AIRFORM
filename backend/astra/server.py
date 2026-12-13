@@ -1,7 +1,7 @@
-"""Same-origin static frontend + lease-controlled Astra bridge on loopback.
+"""Same-origin scene selector + lease-controlled Astra bridge on loopback.
 
 Run from repository root: python -m backend.astra.server --probe
-or python -m backend.astra.server (after the frontend production build).
+or python -m backend.astra.server (serves the bundled scenes).
 Packet v1: uint32 LE JSON length | UTF-8 JSON | JPEG | uint16 LE aligned Z.
 """
 import argparse
@@ -15,7 +15,7 @@ import time
 import webbrowser
 from functools import partial
 from http.client import HTTPConnection, HTTPException
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import cv2
@@ -23,12 +23,14 @@ import numpy as np
 
 from .camera import AstraCamera
 from .capture_process import IsolatedAstra
+from .gestures import classify_frame
 from .hand_gpu import GpuHandTracker
 from .hand_tracking import HandTracker, TrackedAstra
+from .scene_sketch import recognize_scene
 from .sketch_model import get_sketch_recognizer
 
 ROOT = Path(__file__).resolve().parents[2]
-DIST = ROOT / 'web/dist'
+MENU = ROOT / 'AIRFORM.html'
 SCENE_DIR = ROOT / 'scene'
 LEASE_SECONDS = 15
 SERVER_NAME = 'AIRFORM-Astra-Python'
@@ -211,6 +213,7 @@ class CaptureManager:
                     'host_pair_gap_ms': timing.get('host_pair_gap_ms', 0.0),
                     'tracking': tracking,
                     'handDepths': hand_depths,
+                    'gestures': classify_frame(tracking, hand_depths),
                 }
                 if head_pose:
                     tracking_payload['headPose'] = timing.get('headPose')
@@ -297,17 +300,14 @@ class CaptureManager:
                 self.session = None
 
 
-def handler_for(manager, directory, port, sketch_recognizer=None, scene_directory=SCENE_DIR):
+def handler_for(manager, menu_file, port, sketch_recognizer=None, scene_directory=SCENE_DIR):
     allowed_hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
     recognizer = sketch_recognizer or get_sketch_recognizer()
     scene_root = Path(scene_directory).resolve() if scene_directory else None
 
-    class Handler(SimpleHTTPRequestHandler):
+    class Handler(BaseHTTPRequestHandler):
         server_version = SERVER_NAME
         protocol_version = 'HTTP/1.1'
-
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, directory=str(directory), **kwargs)
 
         def setup(self):
             super().setup()
@@ -403,8 +403,16 @@ def handler_for(manager, directory, port, sketch_recognizer=None, scene_director
                 self.end_headers()
             elif route.path.startswith('/scene/'):
                 self._serve_scene(route.path)
+            elif route.path in ('/', '/index.html', '/AIRFORM.html'):
+                # Expose the menu only. Its parent also contains source and local data.
+                try:
+                    page = Path(menu_file).read_bytes()
+                except OSError:
+                    self.send_error(404)
+                    return
+                self._send(page, SCENE_CONTENT_TYPES['.html'])
             else:
-                super().do_GET()
+                self.send_error(404)
 
         def do_POST(self):
             if not self._check_host():
@@ -435,6 +443,8 @@ def handler_for(manager, directory, port, sketch_recognizer=None, scene_director
                 elif self.path == '/api/astra/stop':
                     manager.stop(body.get('session'))
                     self._json({'stopped': True})
+                elif self.path == '/api/sketch/recognize' and body.get('sceneInput') is True:
+                    self._json(recognize_scene(recognizer, body))
                 elif self.path == '/api/sketch/recognize':
                     result = recognizer.recognize(
                         body.get('strokes'),
@@ -448,9 +458,6 @@ def handler_for(manager, directory, port, sketch_recognizer=None, scene_director
                     self.send_error(404)
             except (RuntimeError, ValueError, PermissionError) as error:
                 self._json({'error': str(error)}, 409)
-
-        def list_directory(self, path):
-            self.send_error(404)
 
         def log_request(self, code='-', size='-'):
             # A frame request happens many times/second; keep console output
@@ -499,7 +506,7 @@ class WorkshopServer(ThreadingHTTPServer):
 def experiment_is_running(port):
     connection = HTTPConnection('127.0.0.1', port, timeout=1)
     try:
-        connection.request('GET', '/astra-python-ready.svg')
+        connection.request('GET', '/scene/assets/airform-v11-ready.svg')
         response = connection.getresponse()
         return response.status == 200 and response.getheader('Server', '').split(' ', 1)[0] == SERVER_NAME
     except (OSError, HTTPException):
@@ -514,7 +521,7 @@ def main():
     parser.add_argument('--uri')
     parser.add_argument('--color-index', type=int)
     parser.add_argument('--color-mirrored', action='store_true', help='Unmirror firmware-mirrored UVC input before registration')
-    parser.add_argument('--port', type=int, default=4197)
+    parser.add_argument('--port', type=int, default=4297)
     parser.add_argument('--probe', action='store_true')
     parser.add_argument('--open-browser', action='store_true')
     parser.add_argument('--open-scene', action='store_true', help='Open the Sakuramachi scene on this server')
@@ -536,20 +543,21 @@ def main():
         if not result['all_frames_have_depth'] or not result['depth_indices_increase']:
             raise RuntimeError('Astra probe did not produce valid advancing depth frames')
         return
-    if not (DIST / 'index.html').is_file():
-        parser.error('Build the frontend first: npm --prefix web run build')
+    for page in (MENU, SCENE_DIR / 'index.html', SCENE_DIR / 'lake.html'):
+        if not page.is_file():
+            parser.error(f'Missing AIRFORM page: {page.name}')
     manager = CaptureManager(partial(IsolatedAstra, **options), tracked=True)
     port = args.port
     if args.open_menu and port != 4297:
         parser.error('AIRFORM.html requires --port 4297')
     entry = '/scene/' if args.open_scene else '/'
-    url = f'http://127.0.0.1:{port}{entry}?input=astra'
+    url = f'http://127.0.0.1:{port}{entry}' + ('?input=astra' if args.open_scene else '')
     open_page = args.open_browser or args.open_scene or args.open_menu
     # The server has already bound its socket (or been verified below) when
     # the menu opens. No protocol handler or file-to-HTTP probe is required.
     page_url = (ROOT / 'AIRFORM.html').as_uri() + '#running' if args.open_menu else url
     try:
-        server = WorkshopServer(('127.0.0.1', port), handler_for(manager, DIST, port))
+        server = WorkshopServer(('127.0.0.1', port), handler_for(manager, MENU, port))
     except OSError:
         if not open_page or not experiment_is_running(port):
             raise

@@ -5,7 +5,8 @@
 setlocal
 cd /d "%~dp0" || exit /b 1
 if not exist ".venv\Scripts\python.exe" goto missing
-if not exist "web\dist\index.html" goto missing
+if not exist "scene\index.html" goto missing
+if not exist "scene\lake.html" goto missing
 if not exist "AIRFORM.html" goto missing
 echo Starting AIRFORM on 127.0.0.1:4297. Keep this window open while playing.
 ".venv\Scripts\python.exe" -B -m backend.astra.server --port 4297 --open-menu

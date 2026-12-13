@@ -1,9 +1,8 @@
-import { getFingerMetrics } from './hand-metrics.js';
-import { GripMotion, palmSample } from './grip-motion.js';
-import { isMoonStroke } from './moon-stroke.js';
+import { offlineMoon } from './moon-stroke.js';
+import { GripMotion } from './grip-motion.js';
 import * as T from 'three';
 
-import { leftPenDown, sceneHandRoles, SKETCH_SETTLE_MS } from './two-hand-pen.js';
+const SKETCH_SETTLE_MS = 3000;
 const MAX_PENDING_STROKES = 12;
 const ASTRA_DRAW_GAIN = 0.5;
 
@@ -30,31 +29,6 @@ const DISPLAY_LABELS = Object.freeze({
   hourglass: '沙漏',
 });
 
-function detectPinchRatio(hand, world) {
-  if (Array.isArray(world) && world.length === 21) {
-    const palm = Math.hypot(world[9].x - world[0].x, world[9].y - world[0].y, world[9].z - world[0].z);
-    if (palm > 0.015 && palm < 0.25) {
-      const d = Math.hypot(world[8].x - world[4].x, world[8].y - world[4].y, world[8].z - world[4].z);
-      return d / palm;
-    }
-  }
-  if (Array.isArray(hand) && hand.length === 21) {
-    const palm = Math.hypot(hand[9].x - hand[0].x, hand[9].y - hand[0].y);
-    if (palm > 0.02) {
-      return Math.hypot(hand[8].x - hand[4].x, hand[8].y - hand[4].y) / palm;
-    }
-  }
-  return Infinity;
-}
-
-function mapComfortX(mirroredX) {
-  return T.MathUtils.clamp(0.04 + ((mirroredX - 0.16) / 0.68) * 0.92, 0.02, 0.98);
-}
-
-function mapComfortY(rawY) {
-  return T.MathUtils.clamp(0.04 + ((rawY - 0.14) / 0.72) * 0.92, 0.02, 0.98);
-}
-
 function mapDepthMmToSceneDist(mm) {
   const z = T.MathUtils.clamp(mm, 340, 1250);
   if (z <= 680) {
@@ -65,40 +39,12 @@ function mapDepthMmToSceneDist(mm) {
   return 12.0 + t * 20.0;
 }
 
-function downsampleStroke(points, maxCount = 64) {
-  if (!Array.isArray(points) || points.length <= maxCount) return points;
-  const out = [];
-  const step = (points.length - 1) / (maxCount - 1);
-  for (let i = 0; i < maxCount; i++) out.push(points[Math.round(i * step)]);
-  return out;
-}
-
-function screenStrokesToModel(screenStrokes, viewW, viewH) {
-  const aspect = viewW > 0 && viewH > 0 ? viewW / viewH : 1.0;
-  return screenStrokes
-    .map((pts) => downsampleStroke(pts, 64).map(([px, py]) => [
-      Math.round(((px / viewW) * 2 - 1) * aspect * 1000) / 1000,
-      Math.round((1 - (py / viewH) * 2) * 1000) / 1000,
-    ]))
-    .filter((s) => s.length >= 2);
-}
-
-function isClusterClosed(strokes2d) {
-  if (!Array.isArray(strokes2d) || !strokes2d.length) return false;
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const s of strokes2d) {
-    for (const [x, y] of s) {
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
-  }
-  const diag = Math.hypot(maxX - minX, maxY - minY);
-  if (diag < 1e-4) return false;
-  const first = strokes2d[0][0];
-  const last = strokes2d.at(-1).at(-1);
-  return Math.hypot(last[0] - first[0], last[1] - first[1]) <= diag * 0.25;
+// Several long strokes can exceed the 64 KiB request limit.
+// Only reduce them on the wire when necessary. Python samples ordinary input.
+function boundedStroke(points) {
+  if (points.length <= 64) return points;
+  const step = (points.length - 1) / 63;
+  return Array.from({length:64}, (_, i) => points[Math.round(i * step)]);
 }
 
 export function createAstraBridge({
@@ -388,44 +334,39 @@ export function createAstraBridge({
     }
   }
 
-  async function postRecognize(strokes, closedHint, fallbackStrokes, fallbackClosedHint) {
+  async function postRecognize(strokes, {viewport, closedHint} = {}) {
     if (location.protocol === 'file:') return null;
     const t0 = performance.now();
-    // Reserve the upright C gesture for night in both worlds. Only test the
-    // complete drawing, never a smile or canopy extracted from a larger sketch.
-    if (isMoonStroke(strokes)) {
-      const data = {recognized:true,kind:'pattern',type:'moon',label:'moon',displayName:'月亮',
-        model:'geometric-moon',confidence:0.9,usedFallback:false};
-      return {data,recognizeMs:performance.now()-t0};
+    // Static previews and a scene left open after the service shuts down
+    // can still handle the original local moon shortcut.
+    const offline = () => {
+      const data = offlineMoon(viewport ? strokes.map(boundedStroke) : strokes, viewport);
+      return data ? {data, recognizeMs: performance.now()-t0} : null;
+    };
+    if (!location.pathname.startsWith('/scene/')) {
+      const moon = offline();
+      if (moon) return moon;
     }
-    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 2200) : null;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 2200);
     try {
-      const payload = {
-        strokes,
-        closedHint: Boolean(closedHint),
-        sceneHint: 'sakuramachi',
-      };
-      if (fallbackStrokes?.length) {
-        payload.fallbackStrokes = fallbackStrokes;
-        payload.fallbackClosedHint = Boolean(fallbackClosedHint);
+      const payload = { sceneInput: true, strokes, viewport, closedHint, sceneHint: 'sakuramachi' };
+      let body = JSON.stringify(payload);
+      if (viewport && body.length > 65536) {
+        body = JSON.stringify({...payload, strokes: strokes.map(boundedStroke)});
       }
       const res = await fetch('/api/sketch/recognize', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-KineGlow-Client': '1',
-        },
-        body: JSON.stringify(payload),
-        signal: ctrl?.signal,
+        headers: { 'Content-Type': 'application/json', 'X-KineGlow-Client': '1' },
+        body, signal: ctrl.signal,
       });
-      if (!res.ok) return null;
+      if (!res.ok) return offline();
       const data = await res.json();
-      return { data, recognizeMs: performance.now() - t0 };
+      return {data, recognizeMs: performance.now()-t0};
     } catch {
-      return null;
+      return offline();
     } finally {
-      if (timer) clearTimeout(timer);
+      clearTimeout(timer);
     }
   }
 
@@ -476,21 +417,9 @@ export function createAstraBridge({
     lockedDepthM = null;
     astraDrawOrigin = null;
 
-    const strokes2d = screenStrokesToModel(batch, viewW, viewH);
-    if (!strokes2d.length) return null;
-    const lastOnly = [strokes2d.at(-1)];
-    const clusterClosed = isClusterClosed(strokes2d);
-    const singleClosed = isClusterClosed(lastOnly);
-    const hasMulti = strokes2d.length > 1;
-
     recognizing = true;
     try {
-      const resp = await postRecognize(
-        strokes2d,
-        clusterClosed,
-        hasMulti ? lastOnly : null,
-        hasMulti ? singleClosed : false
-      );
+      const resp = await postRecognize(batch, {viewport: [viewW, viewH]});
       if (!resp || !resp.data?.recognized) {
         const candLabel = resp?.data?.topPatterns?.[0]?.label;
         const candCn = DISPLAY_LABELS[candLabel];
@@ -567,16 +496,14 @@ export function createAstraBridge({
     latestInferenceMs = tracking?.inferenceMs ?? 0;
     latestHostGapMs = packet.host_pair_gap_ms ?? 0;
 
-    const { right: handIdx, walk } = sceneHandRoles(tracking);
-    const left = walk && !drawMode ? latestLandmarks[0] : null;
-    onWalkPalm?.(left, now, left ? tracking.worldLandmarks?.[0] : null);
-    const hand = handIdx !== null ? tracking?.landmarks?.[handIdx] : null;
-    const world = handIdx !== null ? tracking?.worldLandmarks?.[handIdx] : null;
-    const depthEntry = handIdx !== null ? packet.handDepths?.[handIdx] : null;
+    if (!packet.gestures) throw new Error('请重新启动 AIRFORM.cmd 以加载新版手势识别');
+    const { right, walk } = packet.gestures;
+    onWalkPalm?.(drawMode ? null : walk, now);
+    const depthEntry = right && packet.handDepths?.[right.index];
 
-    rightVisible = Boolean(hand);
+    rightVisible = Boolean(right);
     if (drawMode) { onTelemetry?.(telemetrySnapshot()); return; }
-    if (!hand) {
+    if (!right) {
       const previous = grip.held;
       grip.update(now,null,false,false,null);
       if (previous && !grip.held) effects.holdMovable(previous,false);
@@ -600,9 +527,7 @@ export function createAstraBridge({
     }
 
     handLostAt = 0;
-    const tip = hand[8];
-    const normX = mapComfortX(1 - tip.x);
-    const normY = mapComfortY(tip.y);
+    const { x: normX, y: normY, palm } = right;
 
     if (depthEntry && Number.isFinite(depthEntry.tipMm)) {
       lastTipMm = Math.round(depthEntry.tipMm);
@@ -616,14 +541,11 @@ export function createAstraBridge({
     }
 
     sceneDistance = depthMode === 'rgbd' ? mapDepthMmToSceneDist(smoothDepthMm) : 10.0;
-    const ratio = detectPinchRatio(hand, world);
-    latestPinchRatio = ratio;
-    const metrics = getFingerMetrics(hand, world);
+    latestPinchRatio = right.pinch ?? Infinity;
     const previous = grip.held;
-    const palm = palmSample(hand, depthEntry);
     const candidate = drawingActive || pendingScreenStrokes.length || recognizing ? null :
       hovered ?? (now-lastHitAt <= 120 ? lastHit : null);
-    const displacement = grip.update(now,candidate,metrics?.tightFist,metrics?.openForRelease,palm,metrics?.holdingFist);
+    const displacement = grip.update(now,candidate,right.closed,right.open,palm,right.holding);
     if (grip.held && grip.held !== previous) {
       if (drawingActive) { drawingActive = false; finishCurrentStroke(); }
       const target = grip.held;
@@ -648,11 +570,8 @@ export function createAstraBridge({
       if (!effects.moveMovable(grip.held,pos)) clearGrip();
     }
     if (!grip.held) {
-      const wantDraw = gestureStyle === 'off' || metrics?.fist ? false : gestureStyle === 'two-hand'
-        ? leftPenDown(tracking, handIdx, drawingActive, getFingerMetrics)
-        : gestureStyle === 'index'
-        ? (drawingActive ? !metrics?.indexOpenStop : Boolean(metrics?.indexPointing))
-        : (drawingActive ? ratio < 0.60 : ratio <= 0.42);
+      // The backend supplies both thresholds. Only the UI knows if a stroke is in progress.
+      const wantDraw = right.pen[gestureStyle]?.[drawingActive ? 1 : 0] ?? false;
 
       if (wantDraw && !drawingActive) {
         pinchLostAt = 0;
@@ -907,8 +826,7 @@ export function createAstraBridge({
       : Array.isArray(options.position)
         ? new T.Vector3(...options.position)
         : camera.position.clone().addScaledVector(camera.getWorldDirection(new T.Vector3()), options.distance ?? 10);
-    const closed = options.closedHint ?? isClusterClosed(strokes2d);
-    const resp = await postRecognize(strokes2d, closed, null, false);
+    const resp = await postRecognize(strokes2d, {closedHint: options.closedHint});
     if (!resp || !resp.data?.recognized) return { ok: false, reason: 'unrecognized', raw: resp?.data ?? null };
     return applyRecognizedResult(resp.data, resp.recognizeMs, pos, pos);
   }
