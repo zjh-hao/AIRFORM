@@ -292,8 +292,6 @@ def _guide_templates():
         return []
     templates = []
     for name, lines in json.loads(path.read_text(encoding='utf-8')).items():
-        if name == 'letter':
-            continue
         lines = [np.asarray(st, dtype=np.float32) * [1, -1] for st in lines]
         stats = _stroke_geometry_stats(lines)
         masks = [_ink_mask(lines)]
@@ -360,14 +358,13 @@ def _guide_match(strokes, stats):
     return name, round(0.98 - 0.05*error, 4)
 
 
-def _double_loop(stroke, stats):
-    """Compare both lobes against a sideways eight, independent of pen speed and start point."""
+def _is_double_loop(stroke, stats):
+    """Match two rounded lobes in either orientation, independent of speed and start point."""
     w, h = stats['span_x'], stats['span_y']
     if min(w, h) < 1e-4 or len(stroke) < 8 or stats['closed_ratio'] > 0.24:
-        return None
-    # In an upright eight the x and y axes exchange roles. Reserve it for digits.
+        return False
     if 0.94 < w / h < 1.22:
-        return None
+        return False
     points = (stroke - stats['mn']) / (w, h) - 0.5
     if w < h:
         points = points[:, ::-1]
@@ -377,21 +374,17 @@ def _double_loop(stroke, stats):
     samples = (points[:-1] + t * np.diff(points, axis=0)).reshape(-1, 2)
     center_strip = samples[np.abs(samples[:, 0]) < 0.10]
     if not len(center_strip) or np.max(np.abs(center_strip[:, 1])) > 0.36:
-        return None
+        return False
     a = np.linspace(0, 2 * np.pi, 48, endpoint=False)
     reference = np.column_stack([np.sin(a), np.sin(2*a)]) * 0.5
     d2 = np.sum((reference[:, None] - samples) ** 2, axis=2)
-    if np.mean(d2.min(axis=1)) < 0.009 and np.mean(d2.min(axis=0)) < 0.011:
-        return 'butterfly' if w > h else '8'
-    return None
+    return np.mean(d2.min(axis=1)) < 0.009 and np.mean(d2.min(axis=0)) < 0.011
 
 
-def _scene_symbol(strokes, stats):
-    """Resolve the scene's deliberately simple sketches before broad image-class aliases."""
+def _compound_symbol(strokes, stats):
+    """Resolve multi-stroke scene sketches before broad image-class aliases."""
     if min(stats['span_x'], stats['span_y']) < 1e-4:
         return None
-    if len(strokes) == 1:
-        return _double_loop(strokes[0], stats)
 
     # Find the main contour regardless of drawing order. Test its own closure,
     # not the distance between the start of the outline and the end of the stem.
@@ -649,21 +642,28 @@ class SketchRecognizer:
         if stats['diag'] < 1e-3 or stats['total_len'] < 1e-3 or stats['is_single_straight']:
             return {'recognized': False, 'reason': 'stroke-too-simple'}
 
-        clean_ocr_strokes = _clean_strokes(strokes, eps_ratio=0.014)
+        clean_strokes = _clean_strokes(strokes, eps_ratio=0.014)
         top_patterns = []
         qd_probs = None
         ocr_text = ''
         ocr_conf = 0.0
         relaxed = scene_hint == 'sakuramachi'
 
-        symbol = _scene_symbol(clean_ocr_strokes, stats) if relaxed else None
+        symbol = None
         guide = None
+        if relaxed and len(clean_strokes) > 1:
+            symbol = _compound_symbol(clean_strokes, stats)
+        elif relaxed and _is_double_loop(clean_strokes[0], stats):
+            # An upright double loop would otherwise match the hourglass template.
+            if stats['span_x'] < stats['span_y']:
+                return {'recognized': False, 'reason': 'upright-double-loop'}
+            symbol = 'butterfly'
         if relaxed and symbol is None:
-            guide = _guide_match(clean_ocr_strokes, stats)
+            guide = _guide_match(clean_strokes, stats)
             if guide:
                 symbol = guide[0]
         if symbol:
-            decision = self._letter_result('8', 0.9) if symbol == '8' else {
+            decision = {
                 'kind': 'pattern', 'type': symbol, 'label': symbol, 'char': None,
                 'displayName': DISPLAY_NAMES[symbol], 'confidence': guide[1] if guide else 0.90,
             }
@@ -683,22 +683,23 @@ class SketchRecognizer:
                     for i in top_indices
                 ]
 
-            skip_ocr = (
+            # Both worlds accept only patterns. OCR is exclusive to the workshop.
+            skip_ocr = relaxed or (
                 top_patterns
                 and top_patterns[0]['label'] in FAST_PATH_PATTERNS
-                and top_patterns[0]['prob'] >= (0.72 if relaxed else 0.82)
+                and top_patterns[0]['prob'] >= 0.82
             )
             if self._ocr_sess is not None and not skip_ocr:
-                ocr_w = _compute_ocr_width(clean_ocr_strokes)
-                ocr_img = _rasterize_ocr_image(clean_ocr_strokes, ocr_w)
+                ocr_w = _compute_ocr_width(clean_strokes)
+                ocr_img = _rasterize_ocr_image(clean_strokes, ocr_w)
                 ocr_out = self._ocr_sess.run(None, {self._ocr_in: ocr_img[None]})[0][0]
                 ocr_text, ocr_conf = _decode_ctc(ocr_out, self._ocr_vocab)
 
                 clean_cand = ocr_text.upper() if len(ocr_text) == 1 and ocr_text.isalnum() else ''
                 if not (clean_cand and ocr_conf >= 0.75):
                     # Conditional batched slant-correction TTA (-15 deg / +15 deg) for tilted handwriting.
-                    s_neg = _rotate_strokes(clean_ocr_strokes, -15.0)
-                    s_pos = _rotate_strokes(clean_ocr_strokes, 15.0)
+                    s_neg = _rotate_strokes(clean_strokes, -15.0)
+                    s_pos = _rotate_strokes(clean_strokes, 15.0)
                     tta_batch = np.stack([
                         _rasterize_ocr_image(s_neg, ocr_w),
                         _rasterize_ocr_image(s_pos, ocr_w),
@@ -711,7 +712,7 @@ class SketchRecognizer:
                             clean_cand = tx.upper()
 
         decision = self._arbitrate(
-            clean_ocr_strokes, top_patterns, qd_probs, ocr_text, ocr_conf,
+            clean_strokes, top_patterns, qd_probs, ocr_text, ocr_conf,
             stats, len(strokes), closed_hint, scene_hint=scene_hint,
         )
         if not decision:
@@ -746,10 +747,9 @@ class SketchRecognizer:
 
         result = self._recognize_single(strokes, closed_hint, scene_hint=scene_hint)
         used_fallback = False
-        prefer_figure = scene_hint == 'sakuramachi' and result.get('kind') == 'letter'
-        if fallback is not None and (not result.get('recognized') or prefer_figure):
+        if fallback is not None and not result.get('recognized'):
             fb_result = self._recognize_single(fallback, fallback_closed_hint, scene_hint=scene_hint)
-            if fb_result.get('recognized') and (not prefer_figure or fb_result.get('kind') == 'pattern'):
+            if fb_result.get('recognized'):
                 result = fb_result
                 used_fallback = True
 
@@ -827,11 +827,11 @@ class SketchRecognizer:
                         best_pattern = (mapped, mapped, prb)
                         break
 
-        # 2. Check clean single handwritten letter/digit recognition from PP-OCRv4.
+        # 2. Only the workshop accepts a single handwritten character.
         clean_ocr = ocr_text.upper() if len(ocr_text) == 1 and ocr_text.isalnum() else ''
         aspect = stats['span_x'] / max(stats['span_y'], 1e-4)
         valid_letter = False
-        if clean_ocr and ocr_conf >= (0.70 if relaxed else 0.48):
+        if not relaxed and clean_ocr and ocr_conf >= 0.48:
             if clean_ocr in ('O', '0') and stats['closed_ratio'] <= 0.22:
                 valid_letter = False
             elif clean_ocr == 'I' and stroke_count == 1 and aspect < 0.28:
@@ -839,16 +839,13 @@ class SketchRecognizer:
             else:
                 valid_letter = True
 
-        # Only the scene uses pattern-first arbitration. Letters remain a
-        # fallback for unmatched ink, and cannot replace a recognized figure.
+        # Reject ambiguous scene sketches even when QuickDraw offers a close match.
         if relaxed and best_pattern is not None:
             _, kind, _ = best_pattern
             if ((kind in ('lightning', 'hourglass') and _is_horizontal_z(clean_strokes, stats))
                     or (kind == 'moon' and stats['closed_ratio'] > 0.36 and not closed_hint)
                     or (kind == 'butterfly' and stroke_count == 1 and aspect < 1.12)):
-                best_pattern = None
-            else:
-                valid_letter = False
+                return None
 
         # 3. Arbitrate between QuickDraw sketch pattern and PP-OCRv4 letter.
         if best_pattern is not None:

@@ -12,7 +12,6 @@ import { makeButterfly } from './fx/butterflies.js';
 
 const WORK_A = new T.Vector3();
 const WORK_B = new T.Vector3();
-const RIGHT_VEC = new T.Vector3();
 const UP_AXIS = new T.Vector3(0, 1, 0);
 
 function disposeObject(root) {
@@ -27,73 +26,6 @@ function disposeObject(root) {
     }
   });
   for (const item of [...geometries,...materials,...textures]) item.dispose();
-}
-
-function makeRoundedSignPlate(w, h) {
-  const r = 0.11;
-  const hw = w / 2, hh = h / 2;
-  const s = new T.Shape();
-  s.moveTo(-hw + r, -hh);
-  s.lineTo(hw - r, -hh);
-  s.quadraticCurveTo(hw, -hh, hw, -hh + r);
-  s.lineTo(hw, hh - r);
-  s.quadraticCurveTo(hw, hh, hw - r, hh);
-  s.lineTo(-hw + r, hh);
-  s.quadraticCurveTo(-hw, hh, -hw, hh - r);
-  s.lineTo(-hw, -hh + r);
-  s.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
-  const g = new T.ExtrudeGeometry(s, {
-    steps: 1,
-    depth: 0.05,
-    bevelEnabled: true,
-    bevelThickness: 0.018,
-    bevelSize: 0.018,
-    bevelSegments: 1,
-  });
-  g.center();
-  return g;
-}
-
-function makeSignTexture(text, accent = '#7cf7ff') {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const c = canvas.getContext('2d');
-  c.clearRect(0, 0, 256, 256);
-
-  c.strokeStyle = accent;
-  c.lineWidth = 6;
-  c.globalAlpha = 0.55;
-  c.strokeRect(18, 18, 220, 220);
-  c.globalAlpha = 1;
-
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  // Keep glyph ink and its glow inside the inner edges of the frame.
-  let bounds;
-  for (let size = 154; ; ) {
-    c.font = `900 ${size}px "Bahnschrift","Segoe UI","Microsoft YaHei UI",sans-serif`;
-    bounds = c.measureText(text);
-    const width = bounds.actualBoundingBoxLeft + bounds.actualBoundingBoxRight;
-    const height = bounds.actualBoundingBoxAscent + bounds.actualBoundingBoxDescent;
-    const span = Math.max(width, height);
-    if (span <= 170) break;
-    size = Math.floor(size * 170 / span);
-  }
-  const x = 128 + (bounds.actualBoundingBoxLeft - bounds.actualBoundingBoxRight) / 2;
-  const y = 128 + (bounds.actualBoundingBoxAscent - bounds.actualBoundingBoxDescent) / 2;
-  c.shadowColor = accent;
-  c.shadowBlur = 24;
-  c.fillStyle = accent;
-  c.fillText(text, x, y);
-  c.shadowBlur = 8;
-  c.fillStyle = '#ffffff';
-  c.fillText(text, x, y);
-
-  const tex = new T.CanvasTexture(canvas);
-  tex.colorSpace = T.SRGBColorSpace;
-  tex.userData.ownedByMagic = true;
-  return tex;
 }
 
 /**
@@ -166,7 +98,6 @@ export function createMagicChimes(thunderAudio) {
           [523.25, 587.33, 659.25, 783.99, 1046.5].forEach((f, i) => tone(ac, f, i * 0.042, 0.34, 'sine', 0.052));
           break;
         case 'crown':
-        case 'sign':
         case 'glyph':
         default:
           [587.33, 739.99, 880.0, 1174.66].forEach((f, i) => tone(ac, f, i * 0.045, 0.38, 'triangle', 0.055));
@@ -194,7 +125,6 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap, s
   const flowers = [];
   const butterflies = [];
   const crowns = [];
-  const signs = [];
   const glyphs = [];
   // A fixed light count avoids recompiling the whole town on every placement.
   const lamps = Array.from({length:2}, () => {
@@ -207,7 +137,6 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap, s
 
   let clock = 0;
   let seq = 0;
-  let lastSign = null;
 
   function pushLimited(list, item, limit) {
     while (list.length >= limit) {
@@ -294,80 +223,6 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap, s
     item.root.scale.setScalar(item.scale);
     spawnBurst(anchor,'#ffe073');
     pushLimited(crowns,item,8);
-    return item;
-  }
-
-  function addSign(position, text, scale = 1, id = ++seq) {
-    const label = String(text || 'A').slice(0, 4).toUpperCase();
-    const g = new T.Group();
-    const gy = groundAt(position.x, position.z);
-    const s = T.MathUtils.clamp(scale, 0.68, 1.85);
-    let anchor = new T.Vector3(position.x, Math.max(gy + 0.85, position.y), position.z);
-
-    // Align sequential letter drawings within 5s & 4.5m into a clean 3D marquee row
-    if (lastSign && clock - lastSign.born <= 5.0 && anchor.distanceTo(lastSign.anchor) <= 4.5) {
-      RIGHT_VEC.set(1, 0, 0).applyQuaternion(camera.quaternion);
-      RIGHT_VEC.y = 0;
-      if (RIGHT_VEC.lengthSq() > 1e-4) {
-        RIGHT_VEC.normalize();
-        const step = 0.96 * lastSign.scale;
-        anchor = lastSign.anchor.clone().addScaledVector(RIGHT_VEC, step);
-      }
-    }
-    g.position.copy(anchor);
-
-    const signPlateGeo = makeRoundedSignPlate(0.92, 0.92);
-    signPlateGeo.computeBoundingBox();
-    const signFaceDepth = signPlateGeo.boundingBox.max.z + 0.001;
-    const plateMat = new T.MeshStandardMaterial({
-      color: '#1f263b',
-      emissive: '#22385e',
-      emissiveIntensity: 0.45,
-      roughness: 0.45,
-      metalness: 0.3,
-    });
-    const plate = new T.Mesh(signPlateGeo, plateMat);
-    g.add(plate);
-
-    const accentPalette = ['#7cf7ff', '#ffb0d8', '#ffe382', '#9affb8'];
-    const accent = accentPalette[id % accentPalette.length];
-    const tex = makeSignTexture(label, accent);
-    const faceMat = new T.MeshBasicMaterial({
-      map: tex,
-      transparent: true,
-      opacity: 0.96,
-      depthWrite: false,
-      toneMapped: false,
-      fog: false,
-    });
-    const faceFront = new T.Mesh(new T.PlaneGeometry(0.84, 0.84), faceMat);
-    faceFront.position.z = signFaceDepth;
-    faceFront.layers.set(1);
-    const faceBack = new T.Mesh(new T.PlaneGeometry(0.84, 0.84), faceMat);
-    faceBack.position.z = -signFaceDepth;
-    faceBack.rotation.y = Math.PI;
-    faceBack.layers.set(1);
-    g.add(faceFront, faceBack);
-
-    g.scale.setScalar(s);
-    g.lookAt(camera.position.x, anchor.y, camera.position.z);
-    spawnBurst(anchor, accent);
-
-    const item = {
-      id,
-      kind: 'sign',
-      label,
-      root: g,
-      plateMat,
-      faceMat,
-      anchor: anchor.clone(),
-      baseQuat: g.quaternion.clone(),
-      scale: s,
-      born: clock,
-      phase: lastSign && clock - lastSign.born <= 5.0 ? lastSign.phase + 0.55 : (id * 0.7) % TAU,
-    };
-    pushLimited(signs, item, 16);
-    lastSign = item;
     return item;
   }
 
@@ -595,18 +450,13 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap, s
       for (const gemMat of c.gemMats) gemMat.emissiveIntensity = 0.24 + night*0.38 + (c.response?.heat??0);
     }
 
-    for (const s of signs) {
-      s.root.position.set(s.anchor.x, s.anchor.y + Math.sin(time * 1.85 + s.phase) * 0.09, s.anchor.z);
-      s.plateMat.emissiveIntensity = 0.35 + night * 0.45 + (s.response?.heat??0)*1.6;
-    }
-
     stepSummons(dt,time,night);
   }
 
   function nearestMovable(rayOrigin, rayDir, maxDist = 2.1) {
     let best = null;
     let bestSq = maxDist * maxDist;
-    const collections = [crowns, signs, flowers, glyphs, butterflies];
+    const collections = [crowns, flowers, glyphs, butterflies];
     for (const list of collections) {
       for (const item of list) {
         WORK_A.copy(item.roams ? item.root.position : item.anchor).sub(rayOrigin);
@@ -624,7 +474,7 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap, s
   }
 
   function forEachMovable(visit) {
-    for (const collection of [crowns,signs,flowers,glyphs,butterflies]) {
+    for (const collection of [crowns,flowers,glyphs,butterflies]) {
       for (const item of collection) visit(item);
     }
   }
@@ -666,14 +516,11 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap, s
       item.anchor.set(newPos.x, Math.max(gy + 0.55, newPos.y), newPos.z);
     }
     item.root.position.copy(item.anchor);
-    if (item.kind === 'sign') {
-      item.root.lookAt(camera.position.x, item.anchor.y, camera.position.z);
-    }
     return true;
   }
 
   function reset() {
-    for (const list of [flowers, butterflies, crowns, signs, glyphs]) {
+    for (const list of [flowers, butterflies, crowns, glyphs]) {
       for (const item of list.splice(0)) {
         root.remove(item.root);
         disposeObject(item.root);
@@ -686,7 +533,6 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap, s
     }
     for (const light of lamps) light.intensity = 0;
     water?.clearWakes();
-    lastSign = null;
   }
 
   function inspect() {
@@ -694,7 +540,6 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap, s
       flowers: flowers.length,
       butterflies: butterflies.length,
       crowns: crowns.length,
-      signs: signs.map((s) => s.label),
       glyphs: glyphs.length,
     };
   }
@@ -704,7 +549,6 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap, s
     addFlower,
     addButterfly,
     addCrown,
-    addSign,
     addGlyph,
     nearestMovable,
     forEachMovable,

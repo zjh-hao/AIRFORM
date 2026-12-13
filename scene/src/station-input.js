@@ -41,7 +41,7 @@ export function wireStation(ctx,player,canvas,pipeline,params,opts={}){
     const direction=camera.getWorldDirection(new T.Vector3());
     const distance = ['cloud','lightning','snowflake'].includes(kind) ? 8 : 4.5;
     const position=camera.position.clone().addScaledVector(direction,distance);
-    effects.apply({kind,position,direction,fromSketch:true,...(kind==='letter'?{text:'A'}:{})});
+    effects.apply({kind,position,direction,fromSketch:true});
   },opts.effects?.style);
   const adapters=new Set();
 

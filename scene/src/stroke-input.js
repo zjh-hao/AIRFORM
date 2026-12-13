@@ -2,7 +2,7 @@ import {Vector3,Matrix4} from 'three';
 
 const tools=new Set([
   'sun','moon','star','cloud','lightning','snow','snowflake','umbrella',
-  'flower','butterfly','crown','sign','letter','glyph',
+  'flower','butterfly','crown','glyph',
   'sphere','cube','pyramid','diamond','hexagon','house','tree','smiley','hourglass'
 ]);
 let adapters=0;
@@ -70,7 +70,6 @@ export function createStrokeInput(applyEffect,recognize) {
       return applyEffect({
         kind,position:kind==='lightning'?endpoint:center,
         direction,scale:classification.scale,
-        text:classification.text??classification.char,
         shapeType:classification.shapeType,fromSketch:true,
         requestId:token.id
       });

@@ -1,3 +1,5 @@
+import { sketchExamples } from './sketch-examples.js';
+
 const HAND_CONNECTIONS = [
   [0, 1], [1, 2], [2, 3], [3, 4],
   [0, 5], [5, 6], [6, 7], [7, 8],
@@ -10,7 +12,6 @@ const HAND_CONNECTIONS = [
 const BENCHMARK_CARD = Object.freeze([
   { label: 'Astra 深度配准 (100% 有效)', baseline: '67.61 ms', current: '21.80 ms (3.1× 提速)' },
   { label: '图案识别 (含抖动/±10°斜写)', baseline: '77.3% (17/22)', current: '100.0% (24/24)' },
-  { label: '手写字母与数字 (33类)', baseline: '76.0% (19/25)', current: '97.0% (32/33)' },
   { label: 'ONNX CPU 端侧推理', baseline: '44 线程 / 283 MB', current: '3.63 / 28.61 ms · 110 MB' },
 ]);
 
@@ -116,7 +117,7 @@ export function createDepthHud({
       <div><dt>跟踪帧率</dt><dd id="dh-val-fps">-- FPS</dd></div>
       <div><dt>推理 / 配对</dt><dd id="dh-val-lat">-- ms</dd></div>
     </dl>
-    <div class="dh-recog" id="dh-recog">最近识别：等待绘制（支持 56 类图形/字母）</div>
+    <div class="dh-recog" id="dh-recog">最近识别：等待绘制（支持 ${sketchExamples.length} 类图形）</div>
     <details class="dh-bench">
       <summary>工程优化基准对照（v1–v11 实测）</summary>
       <ul>

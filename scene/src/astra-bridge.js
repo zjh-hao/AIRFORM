@@ -430,8 +430,12 @@ export function createAstraBridge({
   }
 
   function applyRecognizedResult(data, recognizeMs, centerWorld, endpointWorld) {
+    const kind = data.type;
+    if (data.kind !== 'pattern' || !Object.hasOwn(DISPLAY_LABELS, kind)) {
+      feedback('未识别到预设图形，请参考手势百科重试');
+      return { ok: false, reason: 'unknown-shape' };
+    }
     const direction = centerWorld.clone().sub(camera.position).normalize();
-    const kind = data.kind === 'letter' ? 'sign' : data.type;
     const pos = kind === 'lightning' ? endpointWorld : centerWorld;
     const cmd = {
       kind,
@@ -440,10 +444,6 @@ export function createAstraBridge({
       scale: kind === 'cloud' || kind === 'umbrella' ? 1.05 : 1.0,
       fromSketch: true,
     };
-    if (kind === 'sign') cmd.text = data.char || data.label;
-    if (kind !== 'sign' && !Object.hasOwn(DISPLAY_LABELS, kind)) {
-      return { ok: false, reason: 'unknown-shape' };
-    }
 
     const applied = effects.apply(cmd);
     const displayName = applied?.displayName || data.displayName || DISPLAY_LABELS[data.type] || data.label || data.type;
@@ -493,8 +493,8 @@ export function createAstraBridge({
       );
       if (!resp || !resp.data?.recognized) {
         const candLabel = resp?.data?.topPatterns?.[0]?.label;
-        const candCn = DISPLAY_LABELS[candLabel] || candLabel;
-        feedback(candCn ? `轮廓偏小或过细（最接近：${candCn}），请画大一点重试` : '未识别到预设图形/字母，请画大一点重试');
+        const candCn = DISPLAY_LABELS[candLabel];
+        feedback(candCn ? `未识别到预设图形（最接近：${candCn}），请重试` : '未识别到预设图形，请参考手势百科重试');
         onTelemetry?.(telemetrySnapshot());
         return { ok: false, reason: 'unrecognized', topPatterns: resp?.data?.topPatterns };
       }
@@ -820,7 +820,7 @@ export function createAstraBridge({
       effects.audio?.arm?.();
       effects.chimes?.arm?.();
       hasCursor = true;
-      feedback('已开启手绘模式：左键拖拽绘图形/字母 · 滚轮调深度');
+      feedback('已开启手绘模式：左键拖拽画图形 · 滚轮调深度');
     } else {
       hasCursor = astraRunning;
       drawingActive = false;

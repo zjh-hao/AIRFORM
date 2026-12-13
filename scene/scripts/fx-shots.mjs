@@ -18,7 +18,7 @@ const SHOTS = [
   ['town-lightning', 'index.html', { freeze: true }, [['cloud', [0, 4, 16]], ['lightning', [0, 4, 16]], ['wait', 0.5]]],
   ['town-snow', 'index.html', {}, [['snow', [0, 0, 9]], ['umbrella', [0, -0.2, 5]], ['wait', 3]]],
   ['town-magic', 'index.html', {}, [['flower', [-1.6, -1, 5]], ['butterfly', [-1, 0, 5]], ['crown', [1.6, 0.2, 5]], ['wait', 2.5]]],
-  ['town-crystals', 'index.html', {}, [['cube', [-2.2, 0, 6]], ['diamond', [-0.8, 0.3, 6]], ['smiley', [0.6, 0, 6]], ['letter', [2.1, 0.2, 6], { text: 'A' }], ['wait', 2]]],
+  ['town-crystals', 'index.html', {}, [['cube', [-2.2, 0, 6]], ['diamond', [-0.8, 0.3, 6]], ['smiley', [0.6, 0, 6]], ['hexagon', [2.1, 0.2, 6]], ['wait', 2]]],
   ['town-magic-night', 'index.html', {}, [['moon', [-3, 3, 8]], ['flower', [-1.6, -1, 5]], ['butterfly', [-1, 0, 5]], ['crown', [1.6, 0.2, 5]], ['wait', 5]]],
   ['lake-sun', 'lake.html', {}, [['sun', [0, 2.5, 8]], ['wait', 5]]],
   ['lake-night', 'lake.html', {}, [['moon', [-3, 3, 8]], ['star', [3, 3.4, 8]], ['star', [5, 2.2, 8]], ['wait', 9]]],
@@ -28,7 +28,7 @@ const SHOTS = [
   ['lake-storm-lightning', 'lake.html', { weather: 'storm', freeze: true }, [['cloud', [0, 4, 16]], ['lightning', [0, 4, 16]], ['wait', 0.5]]],
   ['lake-sun-storm', 'lake.html', { weather: 'storm' }, [['sun', [0, 2.5, 8]], ['wait', 6]]],
   ['lake-magic', 'lake.html', {}, [['flower', [-1.6, -1, 5]], ['butterfly', [-1, 0, 5]], ['crown', [1.6, 0.2, 5]], ['wait', 2.5]]],
-  ['lake-crystals', 'lake.html', {}, [['cube', [-2.2, 0, 6]], ['diamond', [-0.8, 0.3, 6]], ['smiley', [0.6, 0, 6]], ['letter', [2.1, 0.2, 6], { text: 'A' }], ['wait', 2]]],
+  ['lake-crystals', 'lake.html', {}, [['cube', [-2.2, 0, 6]], ['diamond', [-0.8, 0.3, 6]], ['smiley', [0.6, 0, 6]], ['hexagon', [2.1, 0.2, 6]], ['wait', 2]]],
   ['lake-magic-night', 'lake.html', {}, [['moon', [-3, 3, 8]], ['flower', [-1.6, -1, 5]], ['butterfly', [-1, 0, 5]], ['crown', [1.6, 0.2, 5]], ['wait', 9]]],
 ].filter(([name]) => name.includes(filter));
 

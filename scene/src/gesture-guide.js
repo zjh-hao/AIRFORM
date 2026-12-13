@@ -33,7 +33,7 @@ export function installGestureGuide(placeExample, style) {
   const catalog = guide.querySelector('#sketch-cards');
   const switches = guide.querySelectorAll('[data-guide]');
   const startOf = kind => sketchExamples.findIndex(([key]) => key === kind);
-  const groups = [['天气',startOf('flower')],['魔法',startOf('sphere')],['召唤与造物',startOf('letter')],['字牌',sketchExamples.length]];
+  const groups = [['天气',startOf('flower')],['魔法',startOf('sphere')],['召唤与造物',sketchExamples.length]];
   let start = 0;
   for (const [group,end] of groups) {
     const heading = document.createElement('h3');

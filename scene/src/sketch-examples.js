@@ -21,7 +21,6 @@ export const sketchExamples = [
   ['tree','樱花树','画闭合三角，再从底边向下画树干','樱花树从地面生长，吸引纸鹤'],
   ['smiley','珐琅笑脸','圆内画两短竖和上扬的嘴','轻碰徽章，它会歪头眨眼'],
   ['hourglass','流金沙漏','一笔画竖沙漏，上下横边要直','生成有细沙流动的沙漏'],
-  ['letter','霓虹字牌 A','两条斜边，中间补一横','优先识别上面的图形，其余笔迹再尝试生成字牌'],
 ].map(([key,...copy]) => {
   const lines = paths[key];
   // Show the easy outer arc. The recognition template retains the full crescent.

@@ -5,8 +5,8 @@ const lessons = [
   ['run','拇指疾跑','J',6,'左手保持行走朝向，只收拢拇指切换为疾跑；重新张开拇指恢复普通行走。四个方向均可。'],
   ['jump','食指跳跃','J',8,'原地先握左拳，再只伸食指起跳。行走中保持其余三指伸直，单独收起食指起跳。保持动作到落地也只跳一次；恢复原手势后可再次触发。'],
   ['look','头部环视','K',10,'正视屏幕校准。左右转头环视，抬头或低头上下看；越过死区才转动，回正即停。需要时点击「正视校准」。'],
-  ['both','双手绘画','L',9,'右手食指定位，左手握拳落笔、张开收笔。示范分两笔写 T，收笔后可换位置，停满 3 秒再识别。'],
-  ['pinch','捏合绘','L',9,'按 L 切到捏合绘。右手拇指和食指轻捏落笔，分开收笔。示范中的两笔会合成同一个字牌。'],
+  ['both','双手绘画','L',9,'右手食指定位，左手握拳落笔、张开收笔。分两笔画伞面和伞柄，最后一笔结束后等 3 秒。'],
+  ['pinch','捏合绘','L',9,'按 L 切到捏合绘。右手拇指和食指轻捏落笔，分开收笔。画好伞面后，移到弧顶再捏合，向下画伞柄。'],
   ['index','单指绘','L',9,'按 L 切到单指绘。只伸右手食指落笔，张开手掌收笔。L 也可切到「绘画关」。'],
   ['grab','右手抓取','',6,'右手指尖对准生成物，光标蓝黄闪动时稍停即可轻碰。握拳等光标变黄，移动手掌拖动，张掌释放。'],
   ['mouse','鼠标绘画','G',9,'按 G 进入手绘，按住左键画图，滚轮调节深度。退出手绘并停用 Astra 后，可用左键点按或拖动生成物。'],
@@ -146,8 +146,9 @@ function looking(a,b,t) {
 function drawing(a,b,t,mode) {
   const top=ramp(t,1,2.3), stem=ramp(t,3.2,4.5);
   const down=(t>=1 && t<2.3)||(t>=3.2 && t<4.5);
-  const x=t<2.3?mix(83,157,top):mix(157,120,ramp(t,2.3,3.2));
-  const y=42+stem*64;
+  const arcPoint=k=>[120-41*Math.cos(Math.PI*k),56-30*Math.sin(Math.PI*k)];
+  const lift=ramp(t,2.3,3.2);
+  const [x,y]=t<2.3?arcPoint(top):[mix(161,120,lift),mix(56,26,lift)+stem*76];
   if(mode==='mouse'){
     a.save();a.translate(x-120,y-42);
     a.fillStyle='#9eb4bd';a.beginPath();a.roundRect(103,46,34,52,15);a.fill();
@@ -162,20 +163,20 @@ function drawing(a,b,t,mode) {
   }
   grid(b);
   if(t>=7.5){
-    b.shadowColor=ink;b.shadowBlur=11;
-    b.strokeStyle=ink;b.lineWidth=2;b.strokeRect(86,21,68,92);
-    line(b,[[99,43],[141,43]],ink,5);line(b,[[120,43],[120,91]],ink,5);b.shadowBlur=0;
-    label(b,'霓虹字牌 T',120,137);
-    return '识别完成 → 生成 T 字牌';
+    line(b,[[120,22],[120,102],[124,108],[131,108],[135,102]],paper,4);
+    b.fillStyle=coral;b.beginPath();b.ellipse(120,56,41,30,0,Math.PI,2*Math.PI);b.fill();
+    b.fillStyle=paper;b.beginPath();b.ellipse(120,56,18,30,0,Math.PI,2*Math.PI);b.fill();
+    label(b,'雨伞',120,137);
+    return '识别完成 → 生成雨伞';
   }
-  if(top>0)line(b,[[83,42],[83+74*top,42]],ink,4);
-  if(stem>0)line(b,[[120,42],[120,42+64*stem]],ink,4);
+  if(top>0)line(b,Array.from({length:25},(_,i)=>arcPoint(top*i/24)),ink,4);
+  if(stem>0)line(b,[[120,26],[120,y]],ink,4);
   oval(b,x,y,4,4,down?coral:paper);
   if(t>=4.5)return '收笔 → 等待识别 '+Math.ceil(7.5-t)+' 秒';
   if(t<1)return '定位 → 光标移到第一笔起点';
-  if(t<2.3)return '落笔 → 画横线';
-  if(t<3.2)return '收笔换位置 → 光标回到横线中点';
-  return '再次落笔 → 画竖线';
+  if(t<2.3)return '落笔 → 画开口向下的弧线';
+  if(t<3.2)return '收笔换位置 → 光标回到弧顶';
+  return '再次落笔 → 向下画伞柄';
 }
 function grabbing(a,b,t) {
   const travel=ramp(t,1.5,3.6),release=ramp(t,4,5.4);

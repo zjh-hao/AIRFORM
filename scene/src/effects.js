@@ -22,16 +22,11 @@ export const MAGIC_TOOLS=Object.freeze([
   {kind:'crown',label:'皇冠',icon:'♔',distance:6,color:'#ffe074',min:2,max:36,magic:true}
 ]);
 const GLYPH_SHAPES=new Set(sketchExamples.map(([kind])=>kind).filter(kind =>
-  ![...TOOLS,...MAGIC_TOOLS].some(t=>t.kind===kind)&&!['snowflake','letter'].includes(kind)));
-const NON_TRAY_TOOLS=new Map([
-  ['sign',{kind:'sign',label:'霓虹字牌',color:'#7cf7ff'}],
-  ['glyph',{kind:'glyph',label:'召唤物',color:'#9be7ff'}],
-]);
+  ![...TOOLS,...MAGIC_TOOLS].some(t=>t.kind===kind)&&kind!=='snowflake'));
 const toolByKind=new Map([...TOOLS,...MAGIC_TOOLS].map(tool=>[tool.kind,tool]));
 
 export function normalizeKind(kind){
   if(kind==='snowflake')return 'snow';
-  if(kind==='letter')return 'sign';
   if(GLYPH_SHAPES.has(kind))return 'glyph';
   return kind;
 }
@@ -497,14 +492,14 @@ export function createEffects(scene,lights,feedback,camera,quality) {
     const rawKind=command?.kind;
     const kind=normalizeKind(rawKind);
     const {position,direction,yaw=0,requestId}=command??{};
-    const tool=toolByKind.get(kind)??NON_TRAY_TOOLS.get(kind);
-    if(!tool||!isVec(position))return {ok:false,reason:'invalid-command'};
+    const tool=toolByKind.get(kind);
+    if((!tool&&kind!=='glyph')||!isVec(position))return {ok:false,reason:'invalid-command'};
     if(requestId!==undefined&&handled.has(requestId))return handled.get(requestId);
     const id=++sequence;
     const p=vec().copy(position);
     const seed=101+id*177, scale=uniformScale(command.scale,.48,2.2);
     let result={ok:true,id,kind};
-    if(names.has(rawKind) && kind!=='sign')result.displayName=names.get(rawKind);
+    if(names.has(rawKind))result.displayName=names.get(rawKind);
     if(kind==='sun'||kind==='moon'){
       const d=directionFor({position:p,direction});
       const body=kind==='sun'?sun:moon;
@@ -586,12 +581,6 @@ export function createEffects(scene,lights,feedback,camera,quality) {
     if(kind==='crown'){
       magic.addCrown(p,scale,id);chimes.play('crown');
       feedback(`${result.displayName}已悬浮`);
-    }
-    if(kind==='sign'){
-      const text=command?.text??command?.char??rawKind??'A';
-      const item=magic.addSign(p,text,scale,id);chimes.play('sign');
-      result.text=item.label;
-      feedback(`霓虹字牌「${item.label}」已升空`);
     }
     if(kind==='glyph'){
       const shapeType=command?.shapeType??(GLYPH_SHAPES.has(rawKind)?rawKind:'diamond');

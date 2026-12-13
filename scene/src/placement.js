@@ -55,7 +55,7 @@ export function createPlacement(scene,camera,canvas,nav,effects,feedback){
     for(const [kind,button] of buttons)button.setAttribute('aria-pressed',String(selection?.kind===kind));
     if(!active){
       if(nav.isDrawMode?.()){
-        tip.textContent='手绘模式：左键拖拽绘图形/字母 · 滚轮调深度 · G 退出';
+        tip.textContent='手绘模式：左键拖拽画图形 · 滚轮调深度 · G 退出';
       }else if(nav.isAstraRunning?.()){
         tip.textContent='右手光标轻停触碰 · 握拳拖动 · 张掌释放';
       }else{

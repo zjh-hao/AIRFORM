@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 from http.server import ThreadingHTTPServer
@@ -640,16 +641,14 @@ class AstraTests(unittest.TestCase):
         rec = get_sketch_recognizer()
         path = Path(__file__).resolve().parents[2] / 'scene/src/gesture-paths.json'
         guide = json.loads(path.read_text(encoding='utf-8'))
-        self.assertEqual(set(guide) - {'letter'}, set(rec.status()['supportedPatterns']))
+        self.assertEqual(set(guide), set(rec.status()['supportedPatterns']))
         rng = np.random.default_rng(23)
         for key, lines in guide.items():
             clean = [(np.array(line)-50) / [50,-50] for line in lines]
             with self.subTest(symbol=key):
                 result = rec.recognize([line.tolist() for line in clean], scene_hint='sakuramachi')
                 self.assertEqual(result.get('type'), key, result)
-                if key == 'letter':
-                    self.assertEqual(result.get('char'), 'A')
-                    continue
+                self.assertEqual(result.get('kind'), 'pattern')
                 # Simulate frame spacing, a slight tilt, drift and a short end gap.
                 strokes = []
                 for line in clean:
@@ -677,18 +676,25 @@ class AstraTests(unittest.TestCase):
         result = rec.recognize([circle.tolist()], scene_hint='sakuramachi')
         self.assertEqual(result.get('type'), 'sphere', result)
 
-    def test_scene_ambiguous_letters(self):
+    def test_scene_rejects_unmatched_characters_without_ocr(self):
         rec = get_sketch_recognizer()
         t = np.linspace(0, 2*np.pi, 40)
         upright = np.column_stack([0.4*np.sin(2*t), 0.8*np.sin(t)])
-        for ch, strokes in {
+        samples = {
             '8': [upright.tolist()],
+            'A': [[[-0.6,-0.76], [0,0.8], [0.6,-0.76]], [[-0.32,-0.12], [0.32,-0.12]]],
             'Z': [[[-0.5, 0.85], [0.5, 0.85], [-0.5, -0.85], [0.5, -0.85]]],
             'T': [[[-0.6, 0.8], [0.6, 0.8]], [[0.0, 0.8], [0.0, -0.8]]],
             'M': [[[-0.6,-0.8], [-0.5,0.8], [0,-0.1], [0.5,0.8], [0.6,-0.8]]],
-        }.items():
-            with self.subTest(ch=ch):
-                self.assertEqual(rec.recognize(strokes, scene_hint='sakuramachi').get('char'), ch)
+        }
+        rec.status()
+        with patch.object(rec, '_ocr_sess') as ocr:
+            for ch, strokes in samples.items():
+                with self.subTest(ch=ch):
+                    result = rec.recognize(strokes, scene_hint='sakuramachi')
+                    self.assertFalse(result['recognized'], result)
+                    self.assertIsNone(result.get('char'))
+            ocr.run.assert_not_called()
         # A sideways figure eight is a butterfly in either drawing direction.
         self.assertEqual(rec.recognize([upright[::-1, ::-1].tolist()], scene_hint='sakuramachi').get('type'), 'butterfly')
 
