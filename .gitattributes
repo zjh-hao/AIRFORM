@@ -1,0 +1,2 @@
+# Exclude all paths from GitHub's repository language statistics.
+* -linguist-detectable
