@@ -10,6 +10,8 @@ AIRFORM 用 **Astra Pro Plus** 的彩色和深度画面追踪双手，让你在�
 
 ## 在 Windows 上运行
 
+拿到 Windows 便携包的同学可以直接完整解压，双击 `AIRFORM.exe`，保留同目录的 `app` 文件夹。需要从源码生成便携包时，请看[Windows 打包说明](setup/portable/README.md)。
+
 请准备 **Python 3.12 x64** 和支持 WebGL 2 的 **Edge 或 Chrome**。如果仓库根目录中有 `web/`，请一并安装 **Node.js 24（含 npm）**，安装器会用它构建前端。详见[运行环境](requirement.md)。
 
 1. **获取项目**　下载并解压仓库，或在 PowerShell 运行 `git clone https://github.com/zjh-hao/AIRFORM.git`，然后打开项目根目录。
