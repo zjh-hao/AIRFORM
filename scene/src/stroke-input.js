@@ -69,7 +69,7 @@ export function createStrokeInput(applyEffect,recognize) {
       const kind=rawKind==='snowflake'?'snow':rawKind;
       return applyEffect({
         kind,position:kind==='lightning'?endpoint:center,
-        direction,scale:classification.scale,
+        direction,aimOrigin:stroke.observer,strokeStart:stroke.world[0],scale:classification.scale,
         shapeType:classification.shapeType,fromSketch:true,
         requestId:token.id
       });

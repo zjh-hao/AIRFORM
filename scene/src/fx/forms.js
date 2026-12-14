@@ -30,6 +30,17 @@ export function part(parent, geometry, material, layer = 0) {
   return mesh;
 }
 
+// Decorative meshes follow the held model but never enlarge its hit area.
+export function accent(parent, pieces, intensity) {
+  const mesh = part(parent, join(pieces), new T.MeshBasicMaterial({
+    transparent:true, depthWrite:false, fog:false, vertexColors:true,
+  }), 1);
+  mesh.material.color.multiplyScalar(intensity);
+  mesh.raycast = () => {};
+  mesh.visible = false;
+  return mesh;
+}
+
 // Batch fixed details by finish. The component geometries are consumed here.
 export function join(pieces) {
   if (pieces.length === 1) return pieces[0];

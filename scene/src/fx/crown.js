@@ -3,7 +3,34 @@
 // Benjamin Dang
 
 import * as T from 'three';
-import { TAU, bead, join, part, patch, point, ring, strand, tint, turn } from './forms.js';
+import { TAU, accent, bead, join, part, patch, point, ring, strand, tint, turn } from './forms.js';
+
+function risingHalo(root, lake) {
+  const stars = [tint(ring(.59,.009,0,64),'#ffbb32'),tint(ring(.53,.005,.024,64),'#fff2ab')];
+  const sparks = [];
+  for (let i=0;i<12;i++) {
+    const angle = i*TAU/12;
+    const star = (w,h) => new T.OctahedronGeometry(1).scale(w,h,.017).translate(0,0,.59).rotateY(angle);
+    stars.push(tint(star(.025,i%2 ? .068 : .112),'#fff3bc'),tint(star(.063,.017),'#ffcb47'));
+    const y = .09 + .3*Math.sin(i*2.4);
+    sparks.push(tint(new T.OctahedronGeometry(1).scale(.016,.053,.016)
+      .translate(0,y,.47+.10*(i%3)).rotateY(angle+.13),'#ffe382'));
+  }
+  const gain = lake ? 1.65 : 1.25;
+  const halo = accent(root,stars,gain), glints = accent(root,sparks,gain);
+  halo.name = 'Coronation halo';
+  return t => {
+    halo.visible = glints.visible = t<1.65;
+    if (!halo.visible) return;
+    const rise = T.MathUtils.smootherstep(t,0,.78);
+    halo.position.y = .12+.50*rise+.12*t;
+    halo.scale.setScalar(.54+.46*rise);
+    halo.material.opacity = T.MathUtils.smoothstep(t,0,.17)*(1-T.MathUtils.smoothstep(t,.85,1.65));
+    glints.position.y = .12+t*.66;
+    glints.scale.setScalar(.75+.33*t);
+    glints.material.opacity = halo.material.opacity;
+  };
+}
 
 function jewel(size, lake) {
   const sides = lake ? 10 : 6;
@@ -91,5 +118,15 @@ export function makeCrown(style) {
   part(root,join(body),metal);
   part(root,join(trim),detail,1);
   stones.forEach((pieces,i) => part(root,join(pieces),gemMats[i],1));
-  return {root,metal,gemMats};
+  const halo = risingHalo(root,lake);
+  function animate(night,response) {
+    const t = response?.age ?? Infinity;
+    halo(t);
+    metal.emissiveIntensity = (lake ? .045 : .13)+night*.16+.54*(response?.heat ?? 0);
+    gemMats.forEach((mat,i) => {
+      const pulse = Math.max(0, 1-Math.abs(t-.18-i*.31)/.34);
+      mat.emissiveIntensity = .24+night*.38+(response?.heat ?? 0)+pulse*3;
+    });
+  }
+  return {root,animate};
 }

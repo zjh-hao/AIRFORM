@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 from backend.astra.gestures import classify_frame
 from backend.astra.scene_sketch import is_closed, is_moon, prepare_strokes, recognize_scene
+from backend.astra.sketch_model import get_sketch_recognizer
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -98,6 +99,26 @@ class SketchTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.paths = json.loads((ROOT/'scene/src/gesture-paths.json').read_text(encoding='utf8'))
+
+    def test_lake_spruce_needs_two_stacked_upright_triangles(self):
+        model = get_sketch_recognizer()
+
+        def draw(lines, scene='lake'):
+            return recognize_scene(model, dict(strokes=lines, viewport=[100,100], sceneHint=scene))
+
+        upper = [[50,8],[23,50],[77,50],[50,8]]
+        lower = [[50,39],[10,90],[90,90],[50,39]]
+        uneven = [[45,11],[19,51],[73,48],[47,15]]
+        for strokes in ([upper,lower], [lower[::-1],upper], [uneven,lower[::-1]]):
+            result = draw(strokes)
+            self.assertEqual(result.get('type'), 'tree', result)
+            self.assertFalse(result['usedFallback'])
+        self.assertEqual(draw(self.paths['pyramid'])['type'], 'pyramid')
+        self.assertEqual(draw(self.paths['hexagon'])['type'], 'hexagon')
+        self.assertEqual(draw(self.paths['tree'], 'sakuramachi')['type'], 'tree')
+        for strokes in (self.paths['tree'], [upper,upper], [upper,[[x+60,y] for x,y in upper]],
+                        [upper,[[x,130-y] for x,y in lower]]):
+            self.assertNotEqual(draw(strokes).get('type'), 'tree')
 
     def test_moon_matches_guide_and_mirrored_split_arcs(self):
         for kind, strokes in self.paths.items():

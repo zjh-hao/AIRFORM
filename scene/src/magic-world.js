@@ -331,13 +331,13 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap, s
         }
       } else {
         g.position.y += Math.sin(time*1.55+phase)*0.1;
-        const front = ['smiley','hexagon','cube'].includes(kind);
+        const front = ['smiley','hexagon','cube','hourglass'].includes(kind);
         g.rotation.y = gl.yaw + (front ? 0.38*Math.sin(age*0.86) : age*0.52);
         g.rotation.x = Math.sin(time*0.5+phase)*0.08;
         if (kind === 'cube') lit.push(gl);
         if (gl.mat) {
           gl.mat.emissiveIntensity = (style.lake ? 0.11 : 0.22)+night*0.36+heat*1.1;
-          g.rotation.y += TAU*T.MathUtils.smoothstep(response?.age??0,0,0.92);
+          if (kind === 'diamond') g.rotation.y += TAU*T.MathUtils.smoothstep(response?.age??0,0,0.92);
         }
       }
       if (gl.roams) gl.extraBeat=(gl.extraBeat??0)+heat*dt*1.7;
@@ -445,9 +445,8 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap, s
 
     for (const c of crowns) {
       c.root.position.set(c.anchor.x, c.anchor.y + Math.sin(time * 1.4 + c.phase) * 0.11, c.anchor.z);
-      c.root.rotation.y = time * 0.72 + c.phase + TAU*T.MathUtils.smoothstep(c.response?.age??0,0,0.9);
-      c.metal.emissiveIntensity = (style.lake ? 0.045 : 0.13) + night*0.16;
-      for (const gemMat of c.gemMats) gemMat.emissiveIntensity = 0.24 + night*0.38 + (c.response?.heat??0);
+      c.root.rotation.y = time * 0.72 + c.phase;
+      c.animate(night,c.response);
     }
 
     stepSummons(dt,time,night);

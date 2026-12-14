@@ -90,6 +90,7 @@ export function wireStation(ctx,player,canvas,pipeline,params,opts={}){
   });
   bridge=createAstraBridge({
     scene,camera,canvas,
+    sceneHint:opts.effects?.style === 'lake' ? 'lake' : 'sakuramachi',
     inkCanvas:document.querySelector('#magic-ink'),
     effects,feedback,
     onWalkPalm:(sample,now)=>{

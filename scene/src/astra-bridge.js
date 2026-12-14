@@ -49,6 +49,7 @@ function boundedStroke(points) {
 
 export function createAstraBridge({
   scene,
+  sceneHint = 'sakuramachi',
   camera,
   canvas,
   inkCanvas,
@@ -137,6 +138,7 @@ export function createAstraBridge({
   let activeScreenStroke = null;
   let astraDrawOrigin = null;
   let pendingScreenStrokes = [];
+  let penUpView = null;
   let settleTimer = null;
   let settleDeadlineAt = 0;
   let recognizing = false;
@@ -350,7 +352,7 @@ export function createAstraBridge({
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 2200);
     try {
-      const payload = { sceneInput: true, strokes, viewport, closedHint, sceneHint: 'sakuramachi' };
+      const payload = { sceneInput: true, strokes, viewport, closedHint, sceneHint };
       let body = JSON.stringify(payload);
       if (viewport && body.length > 65536) {
         body = JSON.stringify({...payload, strokes: strokes.map(boundedStroke)});
@@ -370,18 +372,19 @@ export function createAstraBridge({
     }
   }
 
-  function applyRecognizedResult(data, recognizeMs, centerWorld, endpointWorld) {
+  function applyRecognizedResult(data, recognizeMs, centerWorld, endpointWorld, aimOrigin = camera.position, strokeStart) {
     const kind = data.type;
     if (data.kind !== 'pattern' || !Object.hasOwn(DISPLAY_LABELS, kind)) {
       feedback('未识别到预设图形，请参考手势百科重试');
       return { ok: false, reason: 'unknown-shape' };
     }
-    const direction = centerWorld.clone().sub(camera.position).normalize();
+    const direction = centerWorld.clone().sub(aimOrigin).normalize();
     const pos = kind === 'lightning' ? endpointWorld : centerWorld;
     const cmd = {
       kind,
       position: pos,
       direction,
+      aimOrigin, strokeStart,
       scale: kind === 'cloud' || kind === 'umbrella' ? 1.05 : 1.0,
       fromSketch: true,
     };
@@ -412,6 +415,7 @@ export function createAstraBridge({
     if (drawingActive || recognizing || !pendingScreenStrokes.length) return null;
 
     const batch = pendingScreenStrokes;
+    const view = penUpView;
     const placeDepthM = lockedDepthM ?? sceneDistance;
     pendingScreenStrokes = [];
     lockedDepthM = null;
@@ -419,7 +423,7 @@ export function createAstraBridge({
 
     recognizing = true;
     try {
-      const resp = await postRecognize(batch, {viewport: [viewW, viewH]});
+      const resp = await postRecognize(batch, {viewport: [view.width, view.height]});
       if (!resp || !resp.data?.recognized) {
         const candLabel = resp?.data?.topPatterns?.[0]?.label;
         const candCn = DISPLAY_LABELS[candLabel];
@@ -432,11 +436,12 @@ export function createAstraBridge({
       const flat = usedBatch.flat();
       let sumX = 0, sumY = 0;
       for (const [px, py] of flat) { sumX += px; sumY += py; }
-      const centerWorld = worldPointFromNorm(sumX / flat.length / viewW, sumY / flat.length / viewH, placeDepthM).clone();
-      const [endX, endY] = usedBatch.at(-1).at(-1);
-      const endpointWorld = worldPointFromNorm(endX / viewW, endY / viewH, placeDepthM).clone();
-
-      return applyRecognizedResult(resp.data, resp.recognizeMs, centerWorld, endpointWorld);
+      // Head tracking can turn the view during the 1.5 s multi-stroke wait.
+      const project = ([x,y]) => new T.Vector3(2*x/view.width-1,1-2*y/view.height,.5)
+        .unproject(view).sub(view.position).setLength(placeDepthM).add(view.position);
+      const center = project([sumX/flat.length, sumY/flat.length]);
+      return applyRecognizedResult(resp.data, resp.recognizeMs, center, project(flat.at(-1)),
+        view.position, project(flat[0]));
     } finally {
       recognizing = false;
       if (!drawingActive && !settleTimer && pendingScreenStrokes.length) void flushPendingStrokes();
@@ -476,6 +481,8 @@ export function createAstraBridge({
 
     if (pendingScreenStrokes.length >= MAX_PENDING_STROKES) pendingScreenStrokes.shift();
     pendingScreenStrokes.push(pts);
+    penUpView = {width:viewW, height:viewH, position:camera.position.clone(),
+      projectionMatrixInverse:camera.projectionMatrixInverse.clone(), matrixWorld:camera.matrixWorld.clone()};
     scheduleSettle();
   }
 

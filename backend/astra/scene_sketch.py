@@ -149,7 +149,7 @@ def recognize_scene(recognizer, body):
                 'displayName': '月亮', 'model': 'geometric-moon', 'confidence': .9, 'usedFallback': False}
     fallback = [strokes[-1]] if viewport is not None and len(strokes) > 1 else None
     return recognizer.recognize(
-        strokes, scene_hint='sakuramachi',
+        strokes, scene_hint='lake' if body.get('sceneHint') == 'lake' else 'sakuramachi',
         closed_hint=bool(body['closedHint']) if 'closedHint' in body else is_closed(strokes),
         fallback_strokes=fallback, fallback_closed_hint=is_closed(fallback) if fallback else False,
     )

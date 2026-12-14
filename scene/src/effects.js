@@ -488,6 +488,42 @@ export function createEffects(scene,lights,feedback,camera,quality) {
     a.bolt.geometry.dispose();a.bolt.material.dispose();
   };
 
+  function strikeTarget(point,command) {
+    // A drawn bolt may start on the cloud and finish well below it. The depth
+    // of the next stroke can also differ from the one that placed the cloud.
+    const origin=isVec(command.aimOrigin) ? command.aimOrigin : camera.position;
+    const rays=[point.clone().sub(origin).normalize()];
+    if(command.fromSketch){
+      if(isVec(command.direction))rays.push(vec().copy(command.direction).normalize());
+      if(isVec(command.strokeStart))rays.push(vec().subVectors(command.strokeStart,origin).normalize());
+    }
+    const radius=command.fromSketch?10:5.3;
+    let aimed=null,nearby=null,aimDistance=Infinity,nearDistance=Infinity;
+    for(const cloud of clouds){
+      const center=cloud.root.getWorldPosition(work);
+      const d=center.distanceToSquared(point);
+      // Test the drifting cloud mass, not its original anchor at the base.
+      center.y+=.64*cloud.scale;
+      center.sub(origin);
+      for(const ray of rays){
+        const depth=center.dot(ray);
+        if(depth<=0)continue;
+        if(d<nearDistance && d<=(radius*cloud.scale)**2){
+          nearby=cloud;
+          nearDistance=d;
+        }
+        const offSq=Math.max(0,center.lengthSq()-depth*depth);
+        const reach=2.2*cloud.scale + depth*(command.fromSketch ? .065 : .025);
+        if(offSq<=reach*reach && d<aimDistance){
+          aimed=cloud;
+          aimDistance=d;
+        }
+      }
+    }
+    // When clouds overlap on screen, depth still selects the intended one.
+    return aimed ?? nearby;
+  }
+
   function apply(command) {
     const rawKind=command?.kind;
     const kind=normalizeKind(rawKind);
@@ -525,13 +561,7 @@ export function createEffects(scene,lights,feedback,camera,quality) {
       add(clouds,c,12,removeCloud);magic.spawnBurst(p,tool.color);chimes.play('cloud');feedback('云朵已放置');
     }
     if(kind==='lightning'){
-      const hitRadius=command?.fromSketch?10.0:5.3;
-      let nearest=null,sq=Infinity;
-      for(const c of clouds){
-        c.root.updateWorldMatrix(true,false);
-        const d=c.root.getWorldPosition(work).distanceToSquared(p);
-        if(d<=(hitRadius*c.scale)**2&&d<sq){sq=d;nearest=c;}
-      }
+      let nearest=strikeTarget(p,command);
       if(!nearest&&command?.fromSketch&&clouds.length===0){
         const autoCloud=makeCloud(seed,scale),random=rng(seed);
         autoCloud.root.position.copy(p);autoCloud.anchor=p.clone();autoCloud.id=++sequence;

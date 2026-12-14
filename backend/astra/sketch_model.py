@@ -22,6 +22,7 @@ except ImportError:  # pragma: no cover - optional runtime guard
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL_DIR = ROOT / '.cache/sketch-models'
+SCENE_HINTS = ('sakuramachi', 'lake')
 
 FALLBACK_EN_DICT = (
     '0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`'
@@ -381,6 +382,32 @@ def _is_double_loop(stroke, stats):
     return np.mean(d2.min(axis=1)) < 0.009 and np.mean(d2.min(axis=0)) < 0.011
 
 
+def _stacked_triangles(strokes):
+    """Two upright, roughly centred tiers. Coordinates here have positive Y up."""
+    if len(strokes) != 2:
+        return False
+    tiers = []
+    for line in strokes:
+        w, h = np.ptp(line, axis=0)
+        if min(w, h) < 1e-4 or not 0.45 < w/h < 2.8:
+            return False
+        if np.linalg.norm(line[0]-line[-1]) > 0.26 * math.hypot(w, h):
+            return False
+        # Fit each outline independently so stroke order, size and starting corner can vary.
+        normal = (line - line.min(axis=0)) / [w, h]
+        corners = cv2.approxPolyDP(normal.astype(np.float32), 0.105, True).reshape(-1, 2)
+        if len(corners) != 3:
+            return False
+        _, higher_base, tip = corners[corners[:, 1].argsort()]
+        if higher_base[1] > 0.32 or tip[1] < 0.8 or not 0.17 < tip[0] < 0.83:
+            return False
+        tiers.append((line[:, 1].max(), line[:, 0].min() + w/2, w, h))
+    (y1, x1, w1, h1), (y2, x2, w2, h2) = sorted(tiers, reverse=True)
+    return (0.34 < w1/w2 < 1.32 and 0.35 < h1/h2 < 1.9
+            and abs(x1-x2) < 0.30 * max(w1, w2)
+            and 0.34*h1 < y1-y2 < 1.35*h1 and y1-h1 > y2-0.65*h2)
+
+
 def _compound_symbol(strokes, stats):
     """Resolve multi-stroke scene sketches before broad image-class aliases."""
     if min(stats['span_x'], stats['span_y']) < 1e-4:
@@ -647,11 +674,14 @@ class SketchRecognizer:
         qd_probs = None
         ocr_text = ''
         ocr_conf = 0.0
-        relaxed = scene_hint == 'sakuramachi'
+        relaxed = scene_hint in SCENE_HINTS
 
         symbol = None
         guide = None
-        if relaxed and len(clean_strokes) > 1:
+        spruce = scene_hint == 'lake' and _stacked_triangles(clean_strokes)
+        if spruce:
+            symbol = 'tree'
+        elif relaxed and len(clean_strokes) > 1:
             symbol = _compound_symbol(clean_strokes, stats)
         elif relaxed and _is_double_loop(clean_strokes[0], stats):
             # An upright double loop would otherwise match the hourglass template.
@@ -662,10 +692,12 @@ class SketchRecognizer:
             guide = _guide_match(clean_strokes, stats)
             if guide:
                 symbol = guide[0]
+        if symbol == 'tree' and scene_hint == 'lake' and not spruce:
+            return {'recognized': False, 'reason': 'expected-stacked-triangles'}
         if symbol:
             decision = {
                 'kind': 'pattern', 'type': symbol, 'label': symbol, 'char': None,
-                'displayName': DISPLAY_NAMES[symbol], 'confidence': guide[1] if guide else 0.90,
+                'displayName': '云杉' if spruce else DISPLAY_NAMES[symbol], 'confidence': guide[1] if guide else 0.90,
             }
             return {'recognized': True, **decision, 'model': ('guide-' if guide else 'geometric-') + symbol,
                     'topPatterns': [], 'ocrText': '', 'ocrConfidence': 0.0}
@@ -737,7 +769,7 @@ class SketchRecognizer:
         fallback = _normalize_strokes(fallback_strokes) if fallback_strokes is not None else None
 
         self._ensure_loaded()
-        if not (self._qd_sess or self._ocr_sess) and scene_hint != 'sakuramachi':
+        if not (self._qd_sess or self._ocr_sess) and scene_hint not in SCENE_HINTS:
             return {
                 'recognized': False,
                 'usedFallback': False,
@@ -753,7 +785,7 @@ class SketchRecognizer:
                 result = fb_result
                 used_fallback = True
 
-        if scene_hint == 'sakuramachi' and result.get('kind') == 'pattern':
+        if scene_hint in SCENE_HINTS and result.get('kind') == 'pattern':
             # Keep the workshop's shape IDs. The scene supplies the species
             # and material names for its own cards and feedback.
             scene_names = {'sphere': '游鱼', 'pyramid': '飞鸟', 'cube': '提灯', 'hexagon': '冰晶'}
@@ -766,7 +798,7 @@ class SketchRecognizer:
 
     def _arbitrate(self, clean_strokes, top_patterns, qd_probs, ocr_text, ocr_conf,
                    stats, stroke_count, closed_hint, scene_hint=None):
-        relaxed = scene_hint == 'sakuramachi'
+        relaxed = scene_hint in SCENE_HINTS
         top1_qd = top_patterns[0] if top_patterns else {'label': '', 'prob': 0.0}
         # Sakuramachi low-difficulty structural detectors (snowflake, lightning, umbrella).
         if relaxed:
@@ -850,6 +882,9 @@ class SketchRecognizer:
         # 3. Arbitrate between QuickDraw sketch pattern and PP-OCRv4 letter.
         if best_pattern is not None:
             qd_label, qd_type, qd_prob = best_pattern
+            if scene_hint == 'lake' and qd_type == 'tree':
+                # A generic QuickDraw tree cannot substitute for the two tiers.
+                return None
             if valid_letter and qd_type in ('lightning', 'hourglass') and clean_ocr == 'Z' and ocr_conf >= 0.50:
                 if _is_horizontal_z(clean_strokes, stats):
                     return self._letter_result('Z', ocr_conf)

@@ -4,7 +4,7 @@
 
 import * as T from 'three';
 import { CRYSTAL_FACE_LAYER } from '../station/core/renderer.js';
-import { TAU, join, part, ring, turn } from './forms.js';
+import { TAU, accent, join, part, ring, tint, turn } from './forms.js';
 
 // The bevels are actual facets, with distinct normals all the way around
 // the girdle. Use the town's existing transmission mask for the glass.
@@ -43,6 +43,26 @@ function crystalMaterial(lake, color, glass) {
   return m;
 }
 
+// Each bulb keeps its own sand. As the glass turns, the same grains slide
+// from the neck to the cap (or back) without swapping meshes at the end.
+function sandBulb(root, material, angle) {
+  const funnel = turn([[0,0],[.016,.03],[.123,.13],[.168,.19],[.176,.228],[0,.22]],24);
+  const pile = [[0,.146],[.08,.192],[.167,.241],[.181,.293],[.148,.343],[0,.343]];
+  const targets = [funnel.clone().scale(0,0,0),turn(pile.map(([r])=>[r,.343]),24),turn(pile,24)];
+  for (const attr of ['position','normal']) {
+    funnel.morphAttributes[attr] = targets.map(g=>g.attributes[attr]);
+  }
+  const mesh = part(root,funnel,material,1);
+  mesh.rotation.x = angle;
+  return (amount,atCap) => {
+    mesh.visible = amount > .001;
+    const weights = mesh.morphTargetInfluences;
+    weights[0] = (1-atCap)*(1-Math.cbrt(amount));
+    weights[1] = atCap*(1-amount);
+    weights[2] = atCap*amount;
+  };
+}
+
 function hourglass(root, style, glass, trim, frame) {
   const {lake,finish} = style;
   const cap = [[0,0.35],[0.249,0.35],[0.29,0.369],[0.29,0.396],[0.257,0.414],[0,0.414]];
@@ -59,21 +79,76 @@ function hourglass(root, style, glass, trim, frame) {
     frame.push(column.translate(0,0,0.244).rotateY((i+0.5)*TAU/n));
   }
   const sand = finish(lake ? '#f2c887' : '#ffc06b',{roughness:0.89,emissive:'#ffc25a',emissiveIntensity:0.38});
-  const top = part(root,turn([[0,0],[0.016,0.03],[0.123,0.13],[0.168,0.19],[0.176,0.228],[0,0.22]],24),sand,1);
-  const bottom = part(root,turn([[0,0],[0.148,0],[0.181,0.05],[0.167,0.102],[0,0.197]],24),sand,1);
-  bottom.position.y = -0.343;
+  const bulbs = [sandBulb(root,sand,0),sandBulb(root,sand,Math.PI)];
   const stream = part(root,new T.CylinderGeometry(0.0055,0.004,1,6),sand,1);
+  stream.name = 'Falling sand';
   trim.push(ring(0.027,0.009,0,16));
-  return age => {
-    const cycle = age%14, t = Math.min(1,cycle/13);
-    // Restart as the frame turns over. A cone's volume scales with height cubed.
-    root.rotation.z = Math.PI*T.MathUtils.smoothstep(cycle,13,14);
-    const r = Math.cbrt(1-t);
-    top.scale.setScalar(Math.max(0.001,r));
-    bottom.scale.y = Math.max(0.001,t);
-    stream.visible = t < 1;
-    stream.scale.y = 0.348-0.192*t;
-    stream.position.y = -stream.scale.y/2;
+  const flipTime = .76, drainTime = 13;
+  let lastTouch = null, flipStart = null, turns = 0, lastAge = 0, fill = 0;
+  return (age,night,response) => {
+    const touched = response && response !== lastTouch;
+    lastTouch = response;
+    if (flipStart === null) {
+      fill = Math.min(1,fill+(age-lastAge)/drainTime);
+      if (touched || fill >= 1) flipStart = age;
+    }
+    lastAge = age;
+    let slide = 0;
+    if (flipStart !== null) {
+      const elapsed = age-flipStart;
+      root.rotation.z = Math.PI*(turns+T.MathUtils.smootherstep(elapsed,0,flipTime));
+      slide = T.MathUtils.smoothstep(elapsed/flipTime,.42,.92);
+      if (elapsed >= flipTime) {
+        turns++;
+        fill = 1-fill;
+        slide = 0;
+        flipStart = null;
+      }
+    }
+    bulbs[turns%2](1-fill,slide);
+    bulbs[1-turns%2](fill,1-slide);
+    stream.visible = flipStart === null && fill < 1;
+    stream.scale.y = 0.348-0.192*fill;
+    stream.position.y = (turns%2 ? 1 : -1)*stream.scale.y/2;
+  };
+}
+
+function frostBloom(root,lake) {
+  const arms = [], flakes = [];
+  for (let i=0;i<6;i++) {
+    const angle=i*TAU/6;
+    const shard = (r,h) => new T.OctahedronGeometry(1).scale(r,h,r*.72);
+    arms.push(tint(shard(.034,.38).translate(0,.60,0).rotateZ(angle),'#70d9fa'));
+    for (const sign of [-1,1]) {
+      for (const y of [.49,.67]) {
+        arms.push(tint(shard(.023,.14).translate(0,.12,0).rotateZ(sign*.92)
+          .translate(0,y,0).rotateZ(angle),'#aae9ff'));
+      }
+      flakes.push(tint(shard(.027,.065).translate(0,.64+sign*.13,0)
+        .rotateZ(angle+sign*.24).translate(0,0,.22*Math.sin(i*4+sign)),'#a8eeff'));
+    }
+    flakes.push(tint(shard(.034,.087).translate(0,.96,0).rotateZ(angle),'#efffff'));
+  }
+  const gain = lake ? 1.55 : 1.25;
+  const bloom = accent(root,arms,gain), debris = accent(root,flakes,gain);
+  bloom.name = 'Frost bloom';
+  debris.name = 'Ice shards';
+  bloom.position.z = -.08;
+  return (age,night,response) => {
+    const t = response?.age ?? Infinity;
+    bloom.visible = t<1.15;
+    debris.visible = t>.25 && t<1.7;
+    if (bloom.visible) {
+      bloom.scale.setScalar(.3+.7*T.MathUtils.smootherstep(t,0,.56));
+      bloom.material.opacity = 1-T.MathUtils.smoothstep(t,.58,1.15);
+    }
+    if (debris.visible) {
+      const u = (t-.25)/1.45;
+      debris.scale.setScalar(.52+1.04*(1-(1-u)**3));
+      debris.position.y = .16*u-.79*u*u;
+      debris.rotation.z = .12*u;
+      debris.material.opacity = T.MathUtils.smoothstep(u,0,.17)*(1-T.MathUtils.smoothstep(u,.37,1));
+    }
   };
 }
 
@@ -144,6 +219,7 @@ export function makeCrystal(style, kind) {
     case 'hexagon':
       if (lake) lakeFrost(glass,lights);
       else frost(glass,trim,lights);
+      animate = frostBloom(root,lake);
       break;
     case 'hourglass': animate = hourglass(root,style,glass,trim,frame); break;
     default: throw new Error('Unsupported crystal: '+kind);
