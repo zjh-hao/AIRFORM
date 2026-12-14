@@ -2,7 +2,7 @@ import { offlineMoon } from './moon-stroke.js';
 import { GripMotion } from './grip-motion.js';
 import * as T from 'three';
 
-const SKETCH_SETTLE_MS = 3000;
+const SKETCH_SETTLE_MS = 1500;
 const MAX_PENDING_STROKES = 12;
 const ASTRA_DRAW_GAIN = 0.5;
 
@@ -656,7 +656,7 @@ export function createAstraBridge({
       frameIntervals.length = 0;
       if (document.pointerLockElement === canvas) document.exitPointerLock();
       emitState();
-      feedback(gestureStyle === 'off' ? '手势绘画已关闭，右手仍可抓取。' : gestureStyle === 'two-hand' ? '右手食指定位，左手握拳落笔，张开收笔。停笔 3 秒识别。' : gestureStyle === 'index'
+      feedback(gestureStyle === 'off' ? '手势绘画已关闭，右手仍可抓取。' : gestureStyle === 'two-hand' ? '右手食指定位，左手握拳落笔，张开收笔。停笔 1.5 秒识别。' : gestureStyle === 'index'
         ? 'Astra 已连接（单指直绘）：伸食指作画，五指张开识别，握拳抓取'
         : 'Astra 已连接（宽松捏合）：轻捏拇指食指作画，张开识别，握拳抓取');
 
@@ -766,7 +766,7 @@ export function createAstraBridge({
     pinchLostAt = 0;
     emitState();
     onTelemetry?.(telemetrySnapshot());
-    feedback(gestureStyle === 'off' ? '手势绘画已关闭，右手仍可抓取。' : gestureStyle === 'two-hand' ? '右手食指定位，左手握拳落笔，张开收笔。停笔 3 秒识别。' : gestureStyle === 'index'
+    feedback(gestureStyle === 'off' ? '手势绘画已关闭，右手仍可抓取。' : gestureStyle === 'two-hand' ? '右手食指定位，左手握拳落笔，张开收笔。停笔 1.5 秒识别。' : gestureStyle === 'index'
       ? '已切为「单指直绘」：仅伸出食指即可隔空作画，张开五指结束'
       : '已切为「宽松捏合」：拇指与食指轻靠作画，松开结束');
   }

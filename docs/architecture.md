@@ -20,7 +20,7 @@ Python 后端使用 OpenNI 与 DirectShow 采集深度和彩色帧，根据相�
 
 ### 笔迹识别
 
-浏览器保留原始像素轨迹，最后一次收笔 3 秒后，将视口尺寸和笔迹一次发给 `/api/sketch/recognize`。[scene_sketch.py](../backend/astra/scene_sketch.py) 处理屏幕宽高比、采样、闭合、月牙几何判断与末笔重试。月牙只在完整图形上判断，其他预设图形继续由 [sketch_model.py](../backend/astra/sketch_model.py) 识别。独立静态预览和网络异常时仍可使用本地月牙快捷手势。升级代码后，重启 Python 服务并刷新页面，使新字段生效。
+浏览器保留原始像素轨迹，最后一次收笔 1.5 秒后，将视口尺寸和笔迹一次发给 `/api/sketch/recognize`。[scene_sketch.py](../backend/astra/scene_sketch.py) 处理屏幕宽高比、采样、闭合、月牙几何判断与末笔重试。月牙只在完整图形上判断，其他预设图形继续由 [sketch_model.py](../backend/astra/sketch_model.py) 识别。独立静态预览和网络异常时仍可使用本地月牙快捷手势。升级代码后，重启 Python 服务并刷新页面，使新字段生效。
 
 ## 开发与回归
 
