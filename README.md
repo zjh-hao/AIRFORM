@@ -10,15 +10,13 @@ AIRFORM 用 **Astra Pro Plus** 的彩色和深度画面追踪双手，让你在�
 
 ## 在 Windows 上运行
 
-拿到 Windows 便携包的同学可以直接完整解压，双击 `AIRFORM.exe`，保留同目录的 `app` 文件夹。需要从源码生成便携包时，请看[Windows 打包说明](setup/portable/README.md)。
+**桌面版**　完整解压 `AIRFORM-Desktop-x64.zip`，双击 **`AIRFORM.exe`**。保留同目录的 `app` 文件夹。在独立窗口中按 `1` 进入樱町、按 `2` 进入镜湖、按 `F11` 切换全屏。关窗后应用会释放相机并停止本地服务。详见[Windows 打包说明](setup/portable/README.md)。
 
-请准备 **Python 3.12 x64** 和支持 WebGL 2 的 **Edge 或 Chrome**。如果仓库根目录中有 `web/`，请一并安装 **Node.js 24（含 npm）**，安装器会用它构建前端。详见[运行环境](requirement.md)。
+**从源码运行**　请准备 Python 3.12 x64。两种启动方式都需要 Microsoft Edge WebView2 运行时和支持 WebGL 2 的显卡驱动。详见[运行环境](requirement.md)。
 
 1. **获取项目**　下载并解压仓库，或在 PowerShell 运行 `git clone https://github.com/zjh-hao/AIRFORM.git`，然后打开项目根目录。
 2. **首次安装**　双击 [`setup/install.cmd`](setup/install.cmd)。安装器会创建 Python 虚拟环境并准备模型，首次安装请保持联网。
-3. **进入场景**　双击 [`AIRFORM.cmd`](AIRFORM.cmd)，保留命令窗口，在浏览器里选择「樱町」或「镜湖」。也可以打开 [`AIRFORM.html`](AIRFORM.html)，按页面提示启动本机服务。
-
-如果浏览器没有自动打开，确认服务已在 `127.0.0.1:4297` 启动，再进入[樱町](http://127.0.0.1:4297/scene/?input=astra)或[镜湖](http://127.0.0.1:4297/scene/lake.html?input=astra)。
+3. **进入场景**　双击 [`AIRFORM.cmd`](AIRFORM.cmd)，在桌面窗口选择「樱町」或「镜湖」。
 
 ## 第一笔，画一只凤蝶
 

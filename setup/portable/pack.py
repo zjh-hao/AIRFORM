@@ -10,7 +10,7 @@ builder = Path(__file__).resolve().parent
 root = builder.parents[1]
 base = Path(sys.base_prefix)
 output = root / "local-output" / "portable"
-package_name = "AIRFORM-Windows-x64"
+package_name = "AIRFORM-Desktop-x64"
 
 
 def copy(src, dest):
@@ -28,7 +28,7 @@ def assemble(out):
     runtime = app / "runtime"
     runtime.mkdir(parents=True, exist_ok=True)
     (runtime/"python312._pth").write_text("python312.zip\n.\nDLLs\nLib/site-packages\n..\nimport site\n", encoding="ascii")
-    for pattern in ["python.exe","python3*.dll","msvcp*.dll","vcruntime*.dll","concrt*.dll","vcomp*.dll","zlib.dll","LICENSE_PYTHON.txt","LICENSE.txt"]:
+    for pattern in ["python.exe","pythonw.exe","python3*.dll","msvcp*.dll","vcruntime*.dll","concrt*.dll","vcomp*.dll","zlib.dll","LICENSE_PYTHON.txt","LICENSE.txt"]:
         for src in base.glob(pattern):
             copy(src,runtime/src.name)
     # Conda and the Windows CPython installer use different DLL layouts.
@@ -46,16 +46,31 @@ def assemble(out):
             if not set(rel.parts).intersection({"site-packages","test","tests","idlelib","ensurepip","tkinter","turtledemo","venv","__pycache__"}):
                 lib.write(src,rel)
     exclude=shutil.ignore_patterns("pip","pip-*.dist-info","__pycache__","*.pyc","*.pyo","*.whl","tests","test","*.pdb","direct_url.json")
-    shutil.copytree(root/".venv/Lib/site-packages",runtime/"Lib/site-packages",ignore=exclude,dirs_exist_ok=True)
-    for name in ["AIRFORM.html","THIRD_PARTY_NOTICES.md","requirements.txt",".cache/face_landmarker.task"]:
+    def runtime_exclude(directory, files):
+        skipped = exclude(directory, files)
+        if Path(directory).parts[-2:] == ("matplotlib", "backends"):
+            skipped.add("web_backend")  # Standalone plotting server templates.
+        return skipped
+
+    shutil.copytree(root/".venv/Lib/site-packages",runtime/"Lib/site-packages",ignore=runtime_exclude,dirs_exist_ok=True)
+    for name in ["assets/airform.ico","THIRD_PARTY_NOTICES.md","requirements.txt",".cache/face_landmarker.task"]:
         copy(root/name,app/name)
-    for name in ["assets/models","licenses","backend/astra","scene/src","scene/vendor","scene/assets"]:
+    for name in ["assets/models","licenses","backend/astra"]:
         shutil.copytree(root/name,app/name,dirs_exist_ok=True,ignore=exclude)
+    # Use the same assets as the source build, without loose browser entry points.
+    scene = root / "scene"
+    with zipfile.ZipFile(app / "scene.pak", "w", zipfile.ZIP_DEFLATED) as resources:
+        for name in ("menu.html", "index.html", "lake.html"):
+            resources.write(scene / name, name)
+        for folder in ("src", "vendor", "assets"):
+            for path in sorted((scene / folder).rglob("*")):
+                if path.is_file() and not path.name.startswith("."):
+                    resources.write(path, path.relative_to(scene))
     for name in ["astra-gpu/hand_detector.onnx", "astra-gpu/hand_landmarks_detector.onnx",
                  "sketch-models/en_PP-OCRv4_rec_infer.onnx", "sketch-models/en_dict.txt",
                  "sketch-models/quickdraw-mobilevit-small.onnx", "sketch-models/quickdraw-config.json"]:
         copy(root/".cache"/name,app/".cache"/name)
-    for name in ["backend/__init__.py","scene/index.html","scene/lake.html","scene/README.md"]:
+    for name in ["backend/__init__.py","backend/desktop.py"]:
         copy(root/name,app/name)
     for name in ["OpenNI2.dll", "OpenNI2/Drivers/orbbec.dll"]:
         if not (oni/name).is_file():
@@ -70,14 +85,14 @@ def assemble(out):
 def entrypoint(out):
     from pip._vendor.distlib.scripts import ScriptMaker
     app = out / "app"
-    for name in ["portable_check.py","run_airform.py"]:
-        copy(builder/name,app/name)
+    copy(builder/"portable_check.py",app/"portable_check.py")
+    if not (app / "runtime" / "pythonw.exe").is_file():
+        raise FileNotFoundError("The Windows desktop build requires pythonw.exe")
     entry = ScriptMaker(None,str(out))
     entry.variants = {''}
     entry.clobber = True
     entry.executable = r'app\runtime\python.exe'
-    entry.make("AIRFORM = run_airform:main", options={'interpreter_args':['-B','-I']})
-    (out/"AIRFORM.cmd").write_text('@echo off\ncd /d "%~dp0" || exit /b 1\n"app\\runtime\\python.exe" -B -I -m run_airform\nif errorlevel 1 pause\n', encoding="ascii")
+    entry.make("AIRFORM = backend.desktop:main", options={'gui': True, 'interpreter_args':['-B','-I']})
     (out/"使用说明.txt").write_text((builder/"readme.txt").read_text(encoding="utf8"),encoding="utf-8-sig")
     print("Build completed")
 

@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="在樱町和镜湖，用手势在三维场景中绘画。">
   <title>AIRFORM · 选择场景</title>
-  <link rel="icon" href="./scene/assets/airform.svg">
-  <link rel="stylesheet" href="./scene/assets/menu/menu.css">
-  <script defer src="./scene/assets/menu/menu.js"></script>
+  <link rel="icon" href="/scene/assets/airform.svg">
+  <link rel="stylesheet" href="/scene/assets/menu/menu.css">
+  <script defer src="/scene/assets/menu/menu.js"></script>
+  <script defer src="/scene/src/window.js"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" width="0" height="0">
@@ -28,9 +29,9 @@
     </defs>
   </svg>
   <header>
-    <h1><img src="./scene/assets/airform.svg" alt="">AIRFORM<span class="sr-only"> · 选择场景</span></h1>
+    <h1><img src="/scene/assets/airform.svg" alt="">AIRFORM<span class="sr-only"> · 选择场景</span></h1>
     <div class="toolbar">
-      <button id="status" aria-live="polite" aria-haspopup="dialog">连接中</button>
+      <span id="status">本地运行</span>
       <button id="guide" class="text" aria-haspopup="dialog" aria-label="操作指南">
         <svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>操作指南
       </button>
@@ -41,7 +42,7 @@
   </header>
   <main>
     <nav id="worlds" aria-label="选择场景">
-      <a class="town" href="http://127.0.0.1:4297/scene/?input=astra" aria-label="进入樱町" aria-keyshortcuts="1">
+      <a class="town" href="/scene/?input=astra" aria-label="进入樱町" aria-keyshortcuts="1">
         <span class="view"></span>
         <span class="caption">
           <span class="title"><span class="name">樱町</span><svg class="stamp" viewBox="0 0 40 40"><use href="#petal"/></svg>
@@ -50,7 +51,7 @@
           <span class="enter"><svg viewBox="0 0 32 32"><use href="#arrow"/></svg></span>
         </span>
       </a>
-      <a class="lake" href="http://127.0.0.1:4297/scene/lake.html?input=astra" aria-label="进入镜湖" aria-keyshortcuts="2">
+      <a class="lake" href="/scene/lake.html?input=astra" aria-label="进入镜湖" aria-keyshortcuts="2">
         <span class="view"></span>
         <span class="caption">
           <span class="title"><span class="name">镜湖</span><svg class="stamp" viewBox="0 0 40 40"><use href="#peaks"/></svg>
@@ -64,18 +65,12 @@
   <dialog id="help" aria-labelledby="guide-title">
     <form method="dialog"><button aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg></button></form>
     <h2 id="guide-title">操作指南</h2>
-    <p>点击画面进入场景，也可按 <kbd>1</kbd> 进入樱町，按 <kbd>2</kbd> 进入镜湖。</p>
+    <p>按 <kbd>1</kbd> 进入樱町，按 <kbd>2</kbd> 进入镜湖。按 <kbd>F11</kbd> 切换全屏。</p>
     <h3>用手势作画</h3>
     <p>进入场景后点「Astra 隔空」。右手食指定位，左手握拳落笔，张开收笔。可在 1.5 秒内接着画。</p>
     <p>试试横着画一个 ∞ 召唤蝴蝶。右手对准生成物，握拳稍停后移动，张掌放下。</p>
     <h3>用鼠标作画</h3>
     <p>按 <kbd>G</kbd> 开启手绘，按住左键绘画，滚轮调整距离。点击「手势百科」可查看全部画法。</p>
-  </dialog>
-  <dialog id="startup" aria-labelledby="service-title">
-    <form method="dialog"><button aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg></button></form>
-    <h2 id="service-title">连接本地服务</h2>
-    <p id="hint" role="status">启动后即可进入场景。如果浏览器没有反应，请双击项目目录中的 <strong>AIRFORM.cmd</strong>。</p>
-    <div class="actions"><a id="launch" href="airform-v11://start">启动 AIRFORM</a><button id="reconnect">重新检测</button></div>
   </dialog>
 </body>
 </html>

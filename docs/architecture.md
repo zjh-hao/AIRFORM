@@ -2,7 +2,9 @@
 
 ## 入口与场景
 
-[场景选择页](../AIRFORM.html) 可以从本地文件或服务根路径打开。服务默认监听 `127.0.0.1:4297`。文件入口通过就绪图标检测服务，必要时由 `airform-v11` 协议启动。入口的两张 WebP 来自两个场景的实际 WebGL 画面。选择后，浏览器才会加载对应的 Three.js 场景。
+桌面版从 [desktop.py](../backend/desktop.py) 启动。pywebview 创建原生 Windows 窗口，WebView2 绘制[场景菜单](../scene/menu.html)和选中的 Three.js 场景。Python 服务只绑定 `127.0.0.1`，优先使用 4297，端口被占用时由系统分配空闲端口。关闭窗口会结束本次服务并释放相机会话。
+
+源码运行时，[资源读取模块](../backend/astra/scene_files.py)直接读取 `scene` 目录。桌面包把菜单、两套场景、脚本、手势模板和贴图统一装入 `app/scene.pak`。渲染和笔迹识别使用同一份模板。启动时直接读取资源包，无需解压网页或注册自定义 URL 协议。
 
 樱町和镜湖使用 [station-input.js](../scene/src/station-input.js) 接入手势。切换世界和返回入口时释放当前场景，使用相机时同时结束采集会话。
 

@@ -27,11 +27,10 @@ from .gestures import classify_frame
 from .hand_gpu import GpuHandTracker
 from .hand_tracking import HandTracker, TrackedAstra
 from .scene_sketch import recognize_scene
+from .scene_files import SCENE_DIR, scene_file
 from .sketch_model import get_sketch_recognizer
 
-ROOT = Path(__file__).resolve().parents[2]
-MENU = ROOT / 'AIRFORM.html'
-SCENE_DIR = ROOT / 'scene'
+MENU = SCENE_DIR / 'menu.html'
 LEASE_SECONDS = 15
 SERVER_NAME = 'AIRFORM-Astra-Python'
 
@@ -303,7 +302,11 @@ class CaptureManager:
 def handler_for(manager, menu_file, port, sketch_recognizer=None, scene_directory=SCENE_DIR):
     allowed_hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
     recognizer = sketch_recognizer or get_sketch_recognizer()
-    scene_root = Path(scene_directory).resolve() if scene_directory else None
+    scene_root = scene_directory
+    if isinstance(scene_root, (str, Path)):
+        scene_root = Path(scene_root).resolve()
+    if isinstance(menu_file, str):
+        menu_file = Path(menu_file)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = SERVER_NAME
@@ -350,8 +353,8 @@ def handler_for(manager, menu_file, port, sketch_recognizer=None, scene_director
             rel_raw = unquote(route_path[len('/scene/'):]).lstrip('/')
             if not rel_raw:
                 rel_raw = 'index.html'
-            candidate = (scene_root / rel_raw).resolve()
-            if not candidate.is_relative_to(scene_root) or not candidate.is_file():
+            candidate = scene_file(scene_root, rel_raw)
+            if candidate is None:
                 self.send_error(404)
                 return
             mime = SCENE_CONTENT_TYPES.get(candidate.suffix.lower(), 'application/octet-stream')
@@ -406,7 +409,7 @@ def handler_for(manager, menu_file, port, sketch_recognizer=None, scene_director
             elif route.path in ('/', '/index.html', '/AIRFORM.html'):
                 # Expose the menu only. Its parent also contains source and local data.
                 try:
-                    page = Path(menu_file).read_bytes()
+                    page = menu_file.read_bytes()
                 except OSError:
                     self.send_error(404)
                     return
@@ -525,7 +528,7 @@ def main():
     parser.add_argument('--probe', action='store_true')
     parser.add_argument('--open-browser', action='store_true')
     parser.add_argument('--open-scene', action='store_true', help='Open the Sakuramachi scene on this server')
-    parser.add_argument('--open-menu', action='store_true', help='Open the AIRFORM scene selector on port 4297')
+    parser.add_argument('--open-menu', action='store_true', help='Open the scene selector on the local server')
     parser.add_argument('--frames', type=int, default=30)
     parser.add_argument('--report', type=Path)
     args = parser.parse_args()
@@ -548,27 +551,22 @@ def main():
             parser.error(f'Missing AIRFORM page: {page.name}')
     manager = CaptureManager(partial(IsolatedAstra, **options), tracked=True)
     port = args.port
-    if args.open_menu and port != 4297:
-        parser.error('AIRFORM.html requires --port 4297')
     entry = '/scene/' if args.open_scene else '/'
     url = f'http://127.0.0.1:{port}{entry}' + ('?input=astra' if args.open_scene else '')
     open_page = args.open_browser or args.open_scene or args.open_menu
-    # The server has already bound its socket (or been verified below) when
-    # the menu opens. No protocol handler or file-to-HTTP probe is required.
-    page_url = (ROOT / 'AIRFORM.html').as_uri() + '#running' if args.open_menu else url
     try:
         server = WorkshopServer(('127.0.0.1', port), handler_for(manager, MENU, port))
     except OSError:
         if not open_page or not experiment_is_running(port):
             raise
-        webbrowser.open(page_url)
+        webbrowser.open(url)
         return
     print(f'AIRFORM Astra Python: {url} (camera opens only after Start)', flush=True)
     if SCENE_DIR.is_dir():
         print(f'AIRFORM Sakuramachi: http://127.0.0.1:{port}/scene/?input=astra', flush=True)
     threading.Thread(target=get_sketch_recognizer().status, name='sketch-warmup', daemon=True).start()
     if open_page:
-        webbrowser.open(page_url)
+        webbrowser.open(url)
     try:
         server.serve_forever(poll_interval=.2)
     except KeyboardInterrupt:

@@ -20,12 +20,11 @@ try {
     if ($env:OPENNI2_REDIST64 -and (Test-Path -LiteralPath (Join-Path $env:OPENNI2_REDIST64 'OpenNI2.dll'))) {
         Set-Content -LiteralPath (Join-Path $root '.cache/openni2-runtime.txt') -Value $env:OPENNI2_REDIST64 -Encoding UTF8
     }
-    foreach ($asset in @('AIRFORM.html','scene/index.html','scene/lake.html','scene/assets/airform-v11-ready.svg',
+    foreach ($asset in @('backend/desktop.py','assets/airform.ico','scene/menu.html','scene/index.html','scene/lake.html','scene/src/window.js',
                          'scene/assets/airform.svg','scene/assets/menu/menu.css','scene/assets/menu/menu.js',
                          'scene/assets/menu/town.webp','scene/assets/menu/lake.webp',
                          'scene/src/main.js','scene/src/lake-main.js','scene/vendor/three-r170/build/three.module.js')) {
         if (!(Test-Path -LiteralPath (Join-Path $root $asset) -PathType Leaf)) { throw "Missing scene asset: $asset" }
     }
-    Invoke-Checked $python @('backend/workshop_launcher.py','--register','--port','4297')
-    Write-Host 'AIRFORM Astra Python is ready. Double-click AIRFORM.html.'
+    Write-Host 'AIRFORM Desktop is ready. Double-click AIRFORM.cmd.'
 } finally { Pop-Location }

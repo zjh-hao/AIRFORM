@@ -288,7 +288,8 @@ def _ink_mask(strokes):
 def _guide_templates():
     # One source of truth for the cards and recognizer. The workshop can
     # still run from its own bundle if the optional scene is absent.
-    path = ROOT / 'scene/src/gesture-paths.json'
+    from .scene_files import SCENE_DIR
+    path = SCENE_DIR / 'src/gesture-paths.json'
     if not path.is_file():
         return []
     templates = []

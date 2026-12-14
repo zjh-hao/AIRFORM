@@ -23,9 +23,16 @@ def check():
     from backend.astra.hand_gpu import GpuHandTracker
     from backend.astra.head_pose import HeadPoseWorker
     import numpy as np
-    root = MENU.parent
+    root = Path(__file__).resolve().parent
+    # Check Python isolation before pythonnet adds the system .NET Framework path.
     assert all(Path(p).resolve().is_relative_to(root) or Path(p).resolve()==root.parent/'AIRFORM.exe'
                for p in sys.path),sys.path
+    assert (root / 'scene.pak').is_file()
+    from backend.astra.sketch_model import _guide_templates
+    assert _guide_templates(), "Missing gesture templates"
+    from webview.platforms import winforms
+    assert winforms.renderer == "edgechromium", "Install the Microsoft Edge WebView2 Runtime"
+    print("OK  Desktop WebView2, scene package and gesture templates")
     job=mp.get_context('spawn').Process(target=child)
     job.start()
     job.join(25)
