@@ -104,6 +104,23 @@ async function checkTouches(page,style) {
       if(halo.visible || frost.visible || shards.visible)throw Error('Accents did not fade');
     }
     fx.reset();
+    if(style==='lake'){
+      const position=new THREE.Vector3(0,1,-12);
+      fx.apply({kind:'tree',position,fromSketch:true});
+      tick(12);
+      const aim=new THREE.Vector3(0,6,-12).sub(camera.position).normalize();
+      const hit=fx.pickMovable(camera.position,aim);
+      if(hit?.target.shapeType!=='tree')throw Error('Cannot pick the upper spruce crown');
+      const bounds=new THREE.Box3().setFromObject(hit.target.root,true);
+      const size=bounds.getSize(new THREE.Vector3());
+      if(Math.abs(bounds.max.y-8.55)>.05 || size.x<3.5 || size.z<3.5)
+        throw Error('Summoned spruce no longer matches forest scale: '+size.toArray());
+      fx.holdMovable(hit,true);
+      fx.moveMovable(hit,new THREE.Vector3(3,5,-12));
+      fx.holdMovable(hit,false);
+      if(hit.target.anchor.x!==3 || hit.target.anchor.y!==0)throw Error('Moved spruce lost ground contact');
+      fx.reset();
+    }
   },style);
 }
 

@@ -293,7 +293,7 @@ export function createMagicWorld(scene, { groundAt = () => 0, camera, glowMap, s
         }
         gl.center ??= anchor.clone();
         WORK_A.copy(tree ? tree.anchor : anchor);
-        if (tree) WORK_A.y += 2.45*tree.scale;
+        if (tree) WORK_A.y += (tree.spruceHeight ? tree.spruceHeight + 0.45 : 2.45)*tree.scale;
         gl.center.lerp(WORK_A,1-Math.exp(-dt*1.6));
         const a = gl.orbit*(bird ? 1.02 : 1.16);
         const ease = T.MathUtils.smoothstep(gl.travel,0,0.8);

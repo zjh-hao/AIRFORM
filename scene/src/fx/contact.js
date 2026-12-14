@@ -75,9 +75,13 @@ export function createContactEffects(parent, {style,camera,groundAt,water,umbrel
       let size=0.015+random()*0.023, life=0.42+random()*0.44;
       v.y = 0.25+random()*0.65;
       if (leaf) {
-        const tree = kind==='tree', radius = tree ? 0.48 : 0.22;
+        const tree = kind==='tree';
+        const height = item.spruceHeight ? item.spruceHeight*(0.3+random()*0.45)
+          : tree ? 1.3+random()*0.75 : 0.75;
+        // Shed needles from the sloping outer branches, clear of the trunk.
+        const radius = item.spruceHeight ? 0.28*(item.spruceHeight-height) : tree ? 0.48 : 0.22;
         pos.x+=radius*x*s; pos.z+=radius*z*s;
-        pos.y+=(tree ? 1.3+random()*0.75 : 0.75)*s;
+        pos.y+=height*s;
         size=0.04+random()*0.038; life=1.65+random()*0.7;
       } else if (drop) {
         const rain = kind==='cloud';
