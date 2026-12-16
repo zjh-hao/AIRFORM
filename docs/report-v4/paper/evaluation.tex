@@ -1,0 +1,161 @@
+\begin{table*}[t]
+\caption{From action to observation. Distances use scene meters. S and L denote Sakuramachi and Mirror Lake. The first three rows use one integration replay per map. The last three use the four continuous visits.}\label{chain}
+\tb
+\begin{tabularx}{\textwidth}{@{}L{.175\textwidth}L{.225\textwidth}Y L{.19\textwidth}@{}}
+\toprule
+Input & Expected response & Observation & Evidence\\\midrule
+Right fist, drag, open & Carry and release crystal & The crystal moved 1.396 m in each scene. Both grips released. & Object coordinates and grip state\\
+Left palm, thumb curl & Walk, then run & Both states occurred. Player displacement was 3.939 m in S and 3.838 m in L. & Player position and movement flags\\
+Head turn & Rotate view & Peak yaw changed by 0.296 rad in each scene. & Camera controller\\
+Two double loops & Create local species & Eight commands yielded eight butterflies. Two remained in each scene. & Server replies and entity counts\\
+Lightning commands & Strike the selected cloud & All eight lightning commands returned the ID of the cloud in that visit. & Effect responses\\
+Snow above umbrella & Deflect particles & We counted 25 and 27 contacts in S and 21 and 19 in L. & Canopy counters\\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{figure*}[t]
+\photo{09}{matter}{Two recorded interactions in Mirror Lake. (a) A square produces a camping lamp. The closer view reveals its glass housing and the light on the grass. (b) Two stacked triangles produce a spruce that rises from the slope. The two sequences come from separate recordings.}
+\end{figure*}
+
+\section{System Evaluation}
+\subsection{Experimental setup}
+We evaluated AIRFORM~\cite{airform} on Windows 11 with an Intel Core Ultra 7 251HX and an NVIDIA GeForce RTX 5060 Laptop GPU. We used the December 14 build for the original experiments and the December 16 build for the updated interaction and hand depth tests. The runtime tests used headless Edge 159 at $1280\times720$ with ANGLE and Direct3D 11. Sakuramachi used medium quality and Mirror Lake used high quality. Both scene loops target 70\,Hz.
+
+We varied the input according to the question. To exercise the tracker, we replayed hand images through the DirectML networks. For repeatable actions, we supplied synthetic hand landmarks and head poses directly, bypassing neural inference. To check the placement geometry, we injected known depths at the gesture interface and compared the resulting anchors with the predicted positions.
+
+\subsection{End-to-end interaction across scenes}\label{integration}
+On each map, a $960\times540$ replay began with a crystal in front of the viewer. A synthetic right hand grasped it, moved about 99\,mm to the right and 99\,mm away from the camera, then opened. In both scenes the crystal moved 0.9876\,m sideways and 0.9868\,m in depth. The two components differed by less than $0.1\%$.
+
+The left palm then started a walk and a run. After a head turn, both hands drew a double loop. We repeated the drawing with every depth pixel set to zero. Each scene produced its own butterfly twice. The second drawing used the 10\,m fallback. All 37 Python tests and 19 Node tests passed.
+
+In four continuous visits (Section~\ref{runtime-sec}), the player ended about 12.21\,m from the start in Sakuramachi and 8.98\,m away in Mirror Lake. The last three rows of \T{chain} track butterfly creation, lightning targets and canopy contacts during these visits.
+
+We also exercised targeting and contact directly. A crown responded to a touch, a crystal produced a frost effect and an hourglass flipped. An aligned lightning stroke at a range of 8\,m reached a cloud at 25\,m under three lighting conditions. With two clouds along the same line of sight at 9 and 25\,m, commands at those ranges selected their respective targets. The function \fn{strikeTarget} tests rays through the endpoint, center and start of a drawn bolt against the drifting cloud, then compares candidate distances to the requested point.
+
+In the recordings (\F{matter}), a lamp lights the nearby grass and a spruce takes root on the slope.
+
+\begin{figure*}[t]
+\photo{10}{timeline}{A continuous Sakuramachi run. The upper traces show displacement from the initial player position and change in yaw. The player turns, walks farther and turns back. In the event row, bars mark active drawing, filled circles denote recognition responses and diamonds denote lightning commands. Positions and yaw use the first available frame on a 100\,ms grid. Events use their recorded times.}
+\end{figure*}
+
+\subsection{Performance during continuous interaction}\label{runtime-sec}
+Four fresh pages in headless Edge ran in station, lake, lake, station order. Each used synthetic hand and head poses with a constant 645\,mm depth field. The server sampled depth, classified gestures and recognized sketches. After a five-second warm-up from the first decoded packet, each visit ran through four consecutive ten-second phases (\F{timeline}).
+
+We held the view still, then combined two bouts of walking and running with opposite head turns. Each visit continued with two bimanual double loops. In the last phase, scene commands added a cloud, an umbrella, two snow fields and two lightning strikes. Earlier objects stayed in the scene.
+
+We logged poses, commands and responses. In Sakuramachi we timed the start of each physics refresh, and in Mirror Lake the start of each world render. Packet times mark the end of decoding in the browser. We counted events per ten seconds and took differences within each window, using linear interpolation for percentiles.
+
+\begin{table}[tb]
+\caption{Scene updates per second during continuous operation. Each cell is one ten-second window. Columns within a map identify separate visits.}\label{loads}
+\tb
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Phase & S1 & S2 & L1 & L2\\\midrule
+Stationary &70.0&70.0&69.3&70.0\\
+Walk and turn &70.0&66.5&68.2&70.0\\
+Draw and create &65.8&68.7&67.3&68.5\\
+Weather &69.7&70.0&67.9&69.9\\\bottomrule
+\end{tabular*}
+\end{table}
+
+The sixteen ten-second windows with synthetic poses in headless Edge yielded 11,018 updates at 65.8--70.0\,Hz (\T{loads}) and 4,574 packets at 27.4--29.1\,Hz. The lowest update rate occurred during drawing on the first station visit. Window P95 intervals ranged from 18.3 to 19.5\,ms. Of 11,002 intervals, 39 exceeded 33.33\,ms (0.35\%). The longest was 264.4\,ms during lake weather effects. We captured screenshots in separate sessions.
+
+After each double loop in \F{timeline}, the bridge waited 1.5\,s for another stroke. Once the browser sent the drawing, response headers arrived in 2.2--3.0\,ms (median 2.7\,ms). All eight requests used the geometric double-loop rule.
+
+\begin{figure*}[t]
+\photo{11}{runtime}{Scene updates in the six initial windows with paced camera input. (a) Each point represents one run in Sakuramachi (S) or Mirror Lake (L). The vertical reference marks 60\,Hz. (b) The empirical distributions pool intervals within each map after differencing consecutive timestamps separately for each run. The two reference intervals correspond to 60 and 30\,Hz.}
+\end{figure*}
+
+\subsubsection*{Paced camera input}
+A separate replay uses the project's diagnostic hand crop on a $640\times480$ canvas. The replay produces synthetic depth and a paced sequence of stationary, moving and occluded hand images at a nominal 30\,Hz. The current DirectML tracker processes these images. The face worker runs on the same images, which contain no face. Each map ran three times with the same five-second warm-up and a ten-second measurement window.
+
+\begin{table}[tb]
+\caption{Scene intervals and packet delivery in the initial image replays. Each run spans ten seconds. The last column gives the 95th percentile of the interval between decoded packets.}\label{rates}
+\tb
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+&\multicolumn{2}{c}{Scene interval (ms)}&\multicolumn{2}{c}{Tracking packets}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Run & P50 & P95 & Rate (Hz) & P95 (ms)\\\midrule
+S1 &12.2&18.3&30.0&40.3\\
+S2 &12.4&18.3&29.3&56.6\\
+S3 &13.1&18.3&29.9&63.7\\
+L1 &12.5&18.4&28.6&50.5\\
+L2 &12.2&18.5&30.0&40.6\\
+L3 &12.2&18.5&30.1&41.3\\\bottomrule
+\end{tabular*}
+\end{table}
+
+The six initial windows contained 4,171 scene updates and 1,779 tracking packets. Update rates ranged from 68.5 to 70.0\,Hz, while tracking results arrived at 28.6--30.1\,Hz (\F{runtime}a and \T{rates}). The two steep rises in \F{runtime}b occur near 12 and 18\,ms. Both maps exhibit this pattern. Of 4,165 intervals, 1,432 exceeded $1/60$\,s and four of those exceeded $1/30$\,s. All four occurred in S2. Thus an average above 60\,Hz can include individual intervals longer than 16.67\,ms.
+
+A second execution with fresh browser pages produced 4,186 updates and 1,795 packets. Its six rates ranged from 69.3 to 70.0\,Hz for scene updates and 29.5 to 30.0\,Hz for packets. One of 4,180 intervals exceeded $1/30$\,s.
+
+\subsubsection*{Tracker calls on matched images}
+To isolate tracking cost, we moved the same crop horizontally by up to 105 pixels. Each 24-frame sweep received timestamps spaced at $1/30$\,s. We timed sequential calls to \fn{detect}, including color conversion and result packaging, without waiting for a display refresh. Each run used a fresh tracker, 60 warm-up images and eight sweeps. Python 3.12.16 and ONNX Runtime 1.24.4 supplied the DirectML environment.
+
+\begin{table}[tb]
+\caption{Wall time per tracker call in ms, with 192 sweep frames per row in each execution. Rows follow execution order. CPU denotes MediaPipe Tasks.}\label{calls}
+\tb
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+&\multicolumn{2}{c}{Initial}&\multicolumn{2}{c}{Repeat}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Tracker & P50 & P95 & P50 & P95\\\midrule
+DirectML 1 &2.36&3.85&1.46&2.99\\
+CPU 1 &30.77&44.64&28.71&43.75\\
+CPU 2 &15.79&18.63&35.03&47.23\\
+DirectML 2 &1.54&3.15&2.74&6.02\\\bottomrule
+\end{tabular*}
+\end{table}
+
+Every DirectML run had a median below 3\,ms (\T{calls}). The CPU medians varied from 15.79 to 35.03\,ms. The two implementations differ in crop prediction and the scheduling of palm scans. After each run we repeated a sequence of twelve blank and eighteen visible frames five times. Both trackers reported the right hand on every sweep frame, reported no hand on the blank frames and detected the returning crop on its first visible frame in every cycle.
+
+\subsection{Spatial placement and depth selection}\label{spatial}
+At injected depths of 510, 680 and 965\,mm, the same centered outline placed an ice crystal at median distances of 7.6, 12.0 and 22.0 virtual meters (\F{range}). The fixed setting placed it at 10\,m in all three bands. The RGB-D medians spanned 14.4\,m, with observed ranges of 7.44--7.76, 11.84--12.21 and 21.79--22.21\,m.
+
+We used a floating crystal above flat ground. The camera looked along $-z$ from $(0,2,0)$ with a $60^\circ$ vertical field of view at $1280\times720$. The production bridge and local service handled range filtering, pen timing, HTTP recognition, projection and object creation.
+
+\begin{figure}[tb]
+\photo{12}{range}{The same centered outline produces three distinct ranges. Each marker gives the median of five replays. Fixed-range anchors coincide at 10\,m. Lines pair the two modes at each nominal depth.}
+\end{figure}
+
+\begin{figure*}[t]
+\photo{13}{symbols}{Recognition of nine Mirror Lake symbols under two levels of synthetic perturbation. Each bar gives the percentage of 50 attempts that produced the intended class. Rejections remain in the denominator. The crystal category is the diamond-shaped glyph.}
+\end{figure*}
+
+Before first contact, we sent 32 packets at a constant depth. We then traced a 65-point outline centered at $(640,360)$. For each of the three nominal depths we added offsets of $-6,-3,0,3,6$\,mm and paired them with turns of $-30,-15,0,15,30$ degrees after release. We replayed every pair once per mode. All thirty commands produced an ice crystal.
+
+The largest difference between a measured anchor and the central-ray prediction of Eq.~\eqref{position} was below $10^{-6}$\,m, including the trials with a head turn. For comparison, at 10\,m a $30^\circ$ change in view predicts a shift of $2D\sin(15^\circ)=5.18$\,m if the later pose is used.
+
+Ten further trials used 680\,mm and a $30^\circ$ turn, with both modes at five off-axis pixels. We independently formed rays from the pixel means using focal length $360/\tan(30^\circ)$. At horizontal offsets of 320 pixels, the fixed mode produced $x=\pm4.57$ and $z=-8.90$\,m. Three downward rays activated Eq.~\eqref{clamp}. At $(640,504)$ the RGB-D command had height $-0.70$\,m. Raising it to 0.85\,m gave a final eye-to-anchor distance of 11.75\,m. These tests measure consistency with injected depths.
+
+\begin{table}[tb]
+\caption{Depth selection on synthetic $5\times5$ patches. Mean absolute error in mm uses valid returns. Counts give tip, wall and nearer pixels. $n$ counts valid center pixels in 1,000 patches.}\label{depth}
+\tb
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Mixture & $n$ & Center & Median & Group\\\midrule
+25 / 0 / 0 & 1000 & 3.90 & 0.96 & 0.96\\
+8 / 15 / 0 & 924 & 627.43 & 965.81 & 1.66\\
+5 / 0 / 0 & 228 & 4.01 & 2.17 & 2.17\\
+2 / 20 / 0 & 865 & 888.13 & 969.21 & 969.99\\
+18 / 4 / 3 & 1000 & 183.57 & 1.22 & 260.03\\\bottomrule
+\end{tabular*}
+\end{table}
+
+We tested registration with two synthetic returns, 500 and 1,000\,mm, projecting onto one color pixel. The aligned image kept the nearer return. A separate 5\,mm axial translation shifted both depths by 5\,mm. We then compared Algorithm~1 with the center pixel and the median of valid neighbors on 1,000 shuffled patches per mixture (\T{depth}). Tip, wall and closer surfaces had depths 680, 1,650 and 420\,mm and independent Gaussian noise with standard deviations of 5, 6 and 3\,mm respectively.
+
+With eight tip and fifteen wall pixels, the wall occupied the middle of the sorted patch. The fingertip cluster still contained more than three samples and lay in front of it. All 1,000 group estimates were within 20\,mm of the target. With five tip pixels and twenty holes, both neighborhood methods returned 1,000 estimates and the center returned 228. Every method abstained on a sixth set of 1,000 empty patches. We tested four synthetic depth patterns at each of 510, 680 and 965\,mm. The palm gave the correct depth both when the tip sampled the wall and when all five landmarks fell in gaps. Two palm readings confirmed a valid tip. Empty frames gave no reading.
+
+\subsection{Sketch recognition and multi-stroke input}\label{sketch-eval}
+We constructed independent parametric paths from polygons, circular arcs and sinusoids. Each of nine supported classes received 50 light and 50 strong perturbations in a $960\times540$ viewport. Independent axis gains ranged from 0.86 to 1.14 and the overall scale ranged from 72 to 130 pixels. We sampled rotations within $\pm5^\circ$ or $\pm24^\circ$ and added Gaussian coordinate noise with standard deviation 1.2\% or 5.5\% of scale. We varied angle and noise together and sent each complete drawing to the Mirror Lake recognizer.
+
+Across the nine classes, AIRFORM matched 439/450 drawings (97.6\%) under light perturbation and 298/450 (66.2\%) under strong perturbation. This gives 737/900 correct matches overall (81.9\%). The recognizer assigned 85 to another class and rejected 78. The circle produced a fish in all 100 trials. A single triangle gave 45 matches in each condition (\F{symbols}). The double loop produced a butterfly in 50/50 light and 38/50 strong trials. A separate set of 300 synthetic negative inputs contained equal numbers of lines, waves and diagonal crosses. The system triggered an action on 111/300 (37.0\%).
+
+We varied the pen-up gap in twelve drawings of two nearly closed triangles. Gaps of 1.10 and 1.45\,s produced one spruce in all six trials, while 1.55 and 1.85\,s produced two separate bird commands in the other six. Each merged drawing kept its first range of 7.6\,m as the input depth changed from 510 to 965\,mm.
+
+\noindent\begin{minipage}{\linewidth}
+\subsection{Scope and limitations}
+The timing windows characterize headless Edge on one GPU. They exclude physical capture and display latency. The placement checks use injected depths, so a calibrated distance target is still needed to quantify sensor error. Foreground grouping can select a nearer distractor or overlook a fingertip supported by only two samples. Complex drawings also depend on how the user separates strokes and closes contours. The recordings illustrate interaction, while the synthetic paths measure sensitivity to specified perturbations. A user study could compare placement time and error at marked targets under both range settings, recording the intended symbol before every attempt and retaining incomplete drawings.
+\end{minipage}\par

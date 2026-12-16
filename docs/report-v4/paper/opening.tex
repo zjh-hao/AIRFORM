@@ -1,0 +1,45 @@
+\twocolumn[{
+\centering
+{\bfseries\fontsize{19.6}{22.4}\selectfont AIRFORM: An RGB-D Interface for Bimanual\\
+Air Drawing and Object Manipulation in 3D Scenes\par}
+\vspace{12pt}
+{\fontsize{11.7}{14}\selectfont Han Dang\qquad Jiahao Zhang\qquad Ruichen Hao\qquad Chao Zhang\qquad Tianhao Chen\qquad Zehao Li\par}
+\vspace{5pt}
+{\small\href{https://github.com/zjh-hao/AIRFORM}{github.com/zjh-hao/AIRFORM}\par}
+\vspace{15pt}
+\includegraphics[width=\textwidth]{fig/f01.pdf}\par
+\captionof{figure}{A visitor draws a daisy and brings a butterfly to it in Mirror Lake. The left hand closes to draw and opens to lift the pen (a). The stem joins the circle (b). A separate double loop beside the flower (c) summons a monarch (d). The hand views at 3.0 and 7.4\,s and scene crops at 7.4, 24 and 28\,s come from one recorded session. The lower hand view and panel (b) share a video frame.}\label{hero}
+\vspace{9pt}
+}]
+\begin{center}\bfseries\large Abstract\end{center}
+\noindent\textit{A visitor drawing a flower beside a lake needs to choose both its outline and its distance from the shore. AIRFORM lets a seated user make that choice with an RGB-D camera. The right index finger traces the outline, the left hand controls pen contact, and a turn of the head steers the view. We set the range from hand depth during the first stroke and project the completed sketch through the camera pose at the final lift. A shared recognizer drives distinct objects in a station district and a mountain lake. In 30 controlled replays, the same screen trace placed a crystal at median ranges of 7.6, 12.0 and 22.0 virtual meters. In sixteen ten-second windows with synthetic poses, the two scenes sustained 65.8--70.0 updates per second in headless Edge at $1280\times720$. Visitors can walk around their drawings, pick up the resulting objects and use them to change the scene.}
+
+\section{Introduction}
+A circle over water can indicate a fish a few steps away or one across the lake. Both drawings occupy the same pixels. Asking the user to make the distant circle smaller would tie the size of a drawing to its position. AIRFORM lets the two vary independently. The user aims at a point in the image and chooses the range by moving a hand along the depth camera's optical axis.
+
+A second choice concerns the moment at which the system should place an object. A circle and a short line form the flower in \F{hero}. The user needs time to lift the pen between the two strokes. During the pause that follows the stem, the user may already be looking for a place to draw the butterfly. A system that waits for recognition before reading the view would place the flower along a different ray.
+
+We assign range and direction to two distinct events. The distance should hold as the hand moves through a second stroke. The direction should follow the view until the drawing is complete.
+
+\begin{figure*}[t]
+\photo{02}{worlds}{The same double loop summons two different butterflies. The left column shows the starting views, the middle column shows the ink and the right column enlarges the result. A mouse replay sent identical viewport coordinates to each scene in Edge. The recognition service returned \fn{butterfly} in both runs.}
+\end{figure*}
+AIRFORM carries this division of labor into the rest of the interaction. The right hand that drew the flower can move it. Presenting only the left palm starts a walk. The camera continues to respond to head motion throughout. In the station district the same pair of drawings produces a cherry blossom and a blue swallowtail. The geometry of the gesture stays the same while the local ecosystem changes.
+
+We derive distance from registered hand depth and direction from the viewing ray through the center of the drawing on screen. The right hand traces the shape and the left controls pen contact while the head steers the view. We set the range during the first stroke and save the view at the last valid lift, so turning during recognition leaves the projection unchanged. We integrated the same recognition and manipulation logic into two existing scenes, where objects obey local terrain, water or sky constraints and remain available for interaction.
+
+\section{Related Work}
+\subsection{Hand pose and metric depth}
+MediaPipe Hands detects a palm and estimates a set of landmarks in an oriented crop~\cite{hands}. A wrist, a finger base and a fingertip already give enough relative geometry to test whether the finger is curled. Placing a virtual object also requires a distance that varies predictably as the user reaches forward.
+
+Sridhar et al.~\cite{rgbd} combine pose retrieval from depth with generative fitting to multiple color views. Their method recovers an articulated skeleton using a hand model specific to the user. Our interaction needs metric depth at only a few sites. A color model provides the joints, while a registered depth image supplies the axial position of the fingertip and the palm. Each signal can then serve a different part of the interaction.
+
+\subsection{Sketch representation}
+The \$1 recognizer compares a resampled stroke with examples~\cite{one}. The \$P recognizer represents a gesture as a point cloud, reducing sensitivity to stroke order and direction~\cite{pcloud}. The number and arrangement of the strokes can also convey meaning. In Mirror Lake a single triangle calls a gull. Two stacked triangles plant a spruce.
+
+We preserve pen lifts and evaluate geometric relations between strokes before comparing rasterized contours. For freehand variation, the recognition service also uses a MobileViT classifier~\cite{vit} with existing QuickDraw weights~\cite{model}. A scene vocabulary associates the resulting symbols with objects and actions.
+
+\subsection{Reach and viewpoint}
+The Go-Go technique expands the reachable region of a virtual hand with a nonlinear mapping~\cite{gogo}. AIRFORM instead maps one physical coordinate to the length of a viewing ray. The user can reach a distant tree while keeping the pointing hand near the middle of the camera image.
+
+Fish tank virtual reality changes perspective with the position of the viewer's head~\cite{fish}. A desktop scene large enough to walk through also calls for sustained rotation. AIRFORM uses head angle to request angular velocity. Looking straight ahead stops rotation while preserving the new view.

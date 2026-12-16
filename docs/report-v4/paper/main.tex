@@ -1,0 +1,59 @@
+\RequirePackage{fix-cm}
+\documentclass[10pt,letterpaper,twocolumn]{article}
+\usepackage[letterpaper,textwidth=7.02in,textheight=9.22in,top=.82in,footskip=.37in]{geometry}
+\usepackage{fontspec,graphicx,amsmath,booktabs,tabularx,ragged2e,caption,titlesec}
+\usepackage[hidelinks]{hyperref}
+\DeclareFontShape{OMX}{cmex}{m}{n}{<->cmex10}{}
+\setmainfont{Times New Roman}
+\setsansfont{Arial}
+\setmonofont[Scale=.82]{Consolas}
+\hypersetup{pdftitle={AIRFORM: An RGB-D Interface for Bimanual Air Drawing and Object Manipulation in 3D Scenes},pdfauthor={Han Dang, Jiahao Zhang, Ruichen Hao, Chao Zhang, Tianhao Chen, Zehao Li}}
+\setlength{\columnsep}{.255in}
+\setlength{\parindent}{1em}
+\setlength{\tabcolsep}{4pt}
+\setlength{\textfloatsep}{13pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{14pt plus 2pt minus 2pt}
+\setlength{\floatsep}{11pt plus 2pt minus 2pt}
+\setlength{\intextsep}{11pt plus 2pt minus 2pt}
+\makeatletter
+\renewcommand\normalsize{\@setfontsize\normalsize{10.5pt}{13.15pt}%
+\abovedisplayskip 6pt plus 2pt minus 1pt\belowdisplayskip\abovedisplayskip
+\abovedisplayshortskip 3pt plus 1pt\belowdisplayshortskip 4pt plus 1pt\let\@listi\@listI}
+\makeatother
+\normalsize
+\titleformat{\section}{\bfseries\fontsize{14}{16}\selectfont}{\thesection.}{.42em}{}
+\titleformat{\subsection}{\raggedright\bfseries\fontsize{11.5}{13.5}\selectfont}{\thesubsection.}{.41em}{}
+\titlespacing*{\section}{0pt}{12pt plus 3pt minus 2pt}{5pt}
+\titlespacing*{\subsection}{0pt}{9pt plus 2pt minus 1pt}{4pt}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{dbltopnumber}{2}
+\renewcommand{\topfraction}{.91}
+\renewcommand{\dbltopfraction}{.90}
+\renewcommand{\bottomfraction}{.82}
+\renewcommand{\textfraction}{.08}
+\renewcommand{\floatpagefraction}{.70}
+\renewcommand{\dblfloatpagefraction}{.74}
+\captionsetup{font=small,labelfont=bf,skip=5pt,labelsep=period,singlelinecheck=false,hypcap=false}
+\captionsetup[table]{position=above}
+\newcolumntype{Y}{>{\RaggedRight\arraybackslash}X}
+\newcolumntype{L}[1]{>{\RaggedRight\arraybackslash}p{#1}}
+\newcommand{\photo}[3]{\centering\includegraphics[width=\linewidth]{fig/f#1.pdf}\par\caption{#3}\label{#2}}
+\newcommand{\F}[1]{Fig.~\ref{#1}}
+\newcommand{\T}[1]{Table~\ref{#1}}
+\newcommand{\fn}[1]{\texttt{#1}}
+\newcommand{\tb}{\small\renewcommand{\arraystretch}{1.16}}
+\emergencystretch=1.45em
+\clubpenalty=8000
+\widowpenalty=8000
+\displaywidowpenalty=8000
+\raggedbottom
+\brokenpenalty=9000
+\begin{document}
+\input{opening}
+\input{interaction}
+\input{method}
+\input{engineering}
+\input{evaluation}
+\input{end}
+\end{document}

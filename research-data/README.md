@@ -2,6 +2,7 @@
 
 | 目录 | 可回答的问题 |
 | --- | --- |
+| [论文 v4 模拟实验](report-v4/README.md) | 等距的横向与纵深动作如何移动物体？手部深度部分缺失或整帧为空时能否继续绘画？ |
 | [model-selection](model-selection/method.md) | 同一段画面上，几种识别路线的输出与耗时如何？ |
 | [hand-tracking](hand-tracking/method.md) | 真实采集、快动作回放和短时漏检有哪些差异？ |
 | [depth-and-continuity](depth-and-continuity/method.md) | 融合深度以及稳定光标的计算代价和效果如何？ |

@@ -1,0 +1,85 @@
+\section{Implementation and Code Analysis}
+We use pretrained weights for hand tracking, face tracking and sketch classification. The input service and the renderer run on different clocks. A hand observation updates a cursor immediately, a fist must persist before an object moves, and a drawing can span several pen contacts. The implementation gives these three operations different rules for retaining measurements.
+
+\subsection{Capture and inference scheduling}
+Astra acquisition runs in a separate process so that the native camera drivers have a single owner. The acquisition thread of \fn{TrackedAstra} reads registered pairs into one waiting slot. A completed read replaces the waiting pair. When the inference thread becomes available it consumes the newest pair and its capture timestamp. Processing a queue in arrival order would add the waiting time of every earlier pair to the age of the pointer.
+
+The hand model uses a palm detector on a $192\times192$ image and a landmark network on an oriented $224\times224$ crop. ONNX Runtime executes both networks through DirectML~\cite{dml}. For video, \fn{GpuHandTracker.detect} predicts the next crops from the existing tracks. With one tracked hand, it periodically runs the palm detector across the image to find a second hand. This permits a pointing hand to remain in view while the other hand enters to begin a stroke.
+
+\fn{CaptureManager} publishes landmarks, depths, gesture decisions and a sequence number together. One request for the latest tracking packet supplies all the values the bridge needs to start a stroke. This keeps each point paired with its depth. A depth value fetched separately could belong to a later moment in the reach. The head worker samples the color stream independently and timestamps its own estimates.
+
+\begin{table}[tb]
+\caption{Timing parameters used by the controller. The pen-lift timer serves a different purpose from the shorter pose and motion filters.}\label{tunings}
+\tb
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lr@{}}
+\toprule
+Operation & Setting\\\midrule
+Head worker rate limit & 20 Hz\\
+Yaw and pitch dead zones & $12^\circ$, $10^\circ$\\
+Yaw and pitch rate limits & $70^\circ$/s, $55^\circ$/s\\
+Head filter time constant & 85 ms\\
+Head pose expiry & 350 ms\\
+Touch dwell & 100 ms\\
+Grasp and release confirmation & 180, 120 ms\\
+Palm filter and release guard & 35, 40 ms\\
+Drawing depth hold & 250 ms\\
+Multi-stroke continuation & 1,500 ms\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{figure}[tb]
+\photo{08}{timers}{Both strokes share the same range. Here the first reading arrives at pen-down. The open circle marks a view superseded by the second lift. The filled circle supplies the view used at recognition. The upper state diagram and the lower timing example are schematic.}
+\end{figure}
+\subsection{Asynchronous pen input}
+On each tracking packet, \fn{handleTrackingPacket} updates the target of a smooth cursor and reads the appropriate start or continuation decision for the pen. The ink samples the target directly. Even when the cursor is catching up with a fast hand, the stroke contains the points the recognizer needs to see at a corner.
+
+\fn{finishCurrentStroke} retains a stroke when it contains at least four sampled points. A shorter segment can qualify if its endpoints are separated by at least 1.2\% of the viewport height. This exception accommodates a quick stem. Each accepted lift stores a view and starts the continuation timer (\F{timers}). A new contact cancels that timer while keeping the drawing origin and the stored range.
+
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\hrule height .6pt\smallskip
+\textbf{Listing 1.\quad State held by the scene bridge}\par
+\smallskip\hrule height .35pt\smallskip
+{\small\ttfamily
+on contact:\par
+\quad cancel timer\par
+while drawing:\par
+\quad if range is empty and depth is ready:\par
+\qquad range = D(filtered Z)\par
+on accepted lift:\par
+\quad if range is empty: range = 10 m\par
+\quad append stroke to pending\par
+\quad view = copy(camera, viewport)\par
+\quad restart timer\par
+on expiry when recognizer is free:\par
+\quad job = (pending, range, view)\par
+\quad clear pending, range and drawing origin\par
+\quad result = await recognize(job.strokes)\par
+\quad if accepted: place(result, job)\par}
+\smallskip\hrule height .6pt
+\end{minipage}
+\par\medskip
+
+In \fn{flushPendingStrokes} the local variables for a job remain valid across an asynchronous HTTP call. Once the job owns the strokes, a new drawing can establish a different range. The recognition flag serializes service requests while allowing the scene and head controller to keep running. A completed job projects its own stroke center, start and endpoint through its saved camera. Reading the camera on reply would rotate the ray if the user had turned in the meantime. The job uses the last accepted lift for every stroke (\F{timers}). Section~\ref{spatial} checks the resulting anchors after such turns.
+
+\subsection{From pen samples to a scene command}
+The recognition service uses a viewport-normalized representation distinct from the screen samples kept for placement. For a point $(x,y)$, \fn{prepare\_strokes} computes
+\begin{equation}
+ u=(2x-W)/H,\qquad v=1-2y/H.
+\end{equation}
+Scaling both coordinates by height preserves the aspect ratio of a circle on a wide display. The vertical flip makes an upward apex positive. Long strokes contribute 64 samples including their endpoints.
+
+\fn{recognize\_scene} tests a crescent on the complete drawing. Its curvature test measures the bow of a resampled arc in a coordinate frame aligned with the chord. In the lake scene the shape recognizer also tests whether two outlines form stacked triangles. Their relative height, width and horizontal alignment distinguish the two tiers of a tree. Other rules handle compound shapes and double loops.
+
+The contour branch compares a rasterization of the drawing with reference contours on a $72\times72$ grid. Write $A$ and $B$ for the two sets of ink pixels, and $d_B(x)$ for the distance from $x$ to the nearest ink pixel in $B$. The score satisfies
+\begin{equation}
+ E^2 = \frac{\sum_{x\in A} d_B(x)^2}{2|A|}
+       +\frac{\sum_{y\in B} d_A(y)^2}{2|B|}.
+\end{equation}
+The first term measures extra ink and the second measures missing branches. A match requires an error at most 3.9 pixels and a margin of at least 0.43 over the next candidate when one exists. The classifier branch combines predictions on two raster views with weights 0.6 and 0.4. The service maps accepted patterns to a finite scene vocabulary. If a final-stroke retry supplies the decision, the bridge also uses that stroke for placement.
+
+\subsection{Grasping and release}
+As the fingers curl, the tip retreats toward the palm. A grip tied to the tip would move the object before the user starts to drag it. The bridge retains the selected object during this motion and \fn{GripMotion.update} checks palm stability. The confirmation period restarts when palm motion exceeds 0.014 in normalized image coordinates or 14\,mm in depth. At acquisition the object keeps its original position. Subsequent palm offsets drive Eq.~\eqref{carry}.
+
+The 40\,ms delay in \T{tunings} lets us take a three-frame median to remove isolated depth spikes. If depth drops out, sideways and vertical motion continue. When it returns, we use the median of the first three readings as the new reference. This keeps the object from jumping forward or back. Opening the hand clears the queue and pauses motion until release.

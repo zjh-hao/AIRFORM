@@ -1,0 +1,48 @@
+\section{System Overview and Interaction}
+\subsection{One set of controls for two worlds}
+The desktop selector opens Sakuramachi with key 1 and Mirror Lake with key 2. We adapted these environments from Sakuragaoka Station~\cite{station} and Luminous Lake~\cite{lake}, respectively, under the MIT license. The visitor starts beside a flower shop or on a wooden dock. The streets offer nearby storefronts to draw against, while the dock gives a clear view across the water.
+
+The program runs in a WebView2 window on Windows x64 with .NET Framework 4.8 and WebGL~2. The camera path uses an Astra Pro Plus, UVC color, the Orbbec OpenNI2 runtime and a DirectX~12 GPU. A local Python service handles camera input and recognition. Pressing G enables a mouse path that uses the same recognizer. A drag supplies a stroke and the wheel sets its range.
+
+In \F{worlds}, identical mouse paths produce a jewel swallowtail over the street and a monarch over the lake. A square likewise becomes a paper lantern or a camping lamp. The visitor can walk up to the lamp and see the light it casts on the grass (\F{matter}a). A triangle releases a paper crane in the street and a gull at the lake.
+
+\begin{figure}[tb]
+\photo{03}{fish}{A fist holds a trout above the lake bed. The yellow cursor moves with the hand, then disappears on release. Each row pairs a crop of the application's RGB landmark overlay with the scene from that same frame. All rows share the same scene crop.}
+\end{figure}
+
+\begin{table}[tb]
+\caption{Controls by task. The right hand takes priority when both hands are visible.}\label{controls}
+\tb
+\begin{tabularx}{\linewidth}{@{}L{.21\linewidth}Y@{}}
+\toprule
+Task & Action and visible response\\\midrule
+Navigate & Show only the left palm. Point the fingers up to walk forward. Curl the thumb to run.\\
+Look & Turn or tilt the head to rotate the view. Return to neutral to stop.\\
+Draw & Aim with the right index finger. Close the left hand to write and open it to lift.\\
+Add a stroke & Close the left hand again while the countdown ring is visible.\\
+Touch & Rest the right cursor over an object. An hourglass flips and a crown lights up.\\
+Carry & Hold a right fist until the cursor turns yellow. Move the palm and open the hand to release.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure*}[t]
+\photo{04}{cloud}{Two screen recordings show how sketches change the environment. (a) In Sakuramachi, a crescent brings night and a sun restores daylight. The operator uses mouse drawing mode. (b) In Mirror Lake, the operator draws a cloud with both hands, touches it to release rain and draws a zigzag to trigger lightning. Each row follows one recording in time order.}
+\end{figure*}
+
+\subsection{From the dock to a drawing}
+At the lake, the visitor turns toward the bank and faces forward again to keep the new view. Showing the left palm starts a walk. The direction from wrist to finger bases selects a heading after a half-second hold. Rotating the palm steers the walk. Raising the right hand stops the walk and brings up the pointer (\T{controls}).
+
+To plant the daisy in \F{hero}, the visitor aims at the grass and moves the pointing hand closer to the camera for a nearer flower or farther away for a more distant one. The visitor closes the left fist and traces a pink circle with the right index finger, setting the distance for the flower. The visitor opens the fist, moves to the base of the circle and closes it again to add a stem before the countdown ends.
+
+The daisy takes root on the bank. A double loop beside it brings a butterfly into view. The visitor can now carry the flower along the bank or touch the blossom to scatter petals and attract the butterfly.
+
+\subsection{Handling a moving object}
+A circle aimed at the water creates a rainbow trout. To pick it up, the visitor lets the pointer settle over the swimming fish and closes the right hand. After a short hold, a yellow ring marks acquisition. The palm can now pull the fish away from its swimming path. Opening the hand returns control to the swimming animation. \F{fish} shows these changes in a recorded session.
+
+A rightward drag and a leftward turn can both move the fish to the right on screen. During a grasp, the system integrates palm displacement along axes saved at acquisition. A head turn changes the view of the object. Section~\ref{integration} measures these motions separately with a crystal that stays still until the visitor moves it.
+
+\subsection{Light and weather}
+Looking up changes what the visitor can draw. In Sakuramachi a crescent darkens the street. A circle with a short ray on each side restores daylight (\F{cloud}a). At the lake a scalloped outline creates a cloud. A touch starts a shower, and a zigzag aimed at that cloud calls down lightning (\F{cloud}b).
+
+The visitor can move an umbrella under the shower to scatter the drops. Snow also deflects at the canopy. We count these contacts in Section~\ref{integration}.

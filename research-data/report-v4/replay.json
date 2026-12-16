@@ -1,0 +1,60 @@
+{
+  "town": {
+    "walk": true,
+    "run": true,
+    "drew": true,
+    "gripped": true,
+    "released": true,
+    "moved": 1.3961095841920212,
+    "checkedFallback": true,
+    "drag": [
+      0.9875644440750118,
+      8.586881206085195e-17,
+      -0.9868325287867398
+    ],
+    "distance": 3.939018155825179,
+    "yaw": 0.29560245372672667,
+    "frames": 285,
+    "tip": 645,
+    "recognition": {
+      "type": "butterfly",
+      "kind": "butterfly",
+      "label": "butterfly",
+      "displayName": "凤蝶",
+      "confidence": 0.9,
+      "recognizeMs": 6.5,
+      "ok": true
+    },
+    "stopped": true,
+    "errors": []
+  },
+  "lake": {
+    "walk": true,
+    "run": true,
+    "drew": true,
+    "gripped": true,
+    "released": true,
+    "moved": 1.3960973738297051,
+    "checkedFallback": true,
+    "drag": [
+      0.9875557462766272,
+      -7.707830413424682e-17,
+      -0.9868239585712405
+    ],
+    "distance": 3.8384038428434977,
+    "yaw": 0.29630738872825146,
+    "frames": 284,
+    "tip": 645,
+    "recognition": {
+      "type": "butterfly",
+      "kind": "butterfly",
+      "label": "butterfly",
+      "displayName": "斑蝶",
+      "confidence": 0.9,
+      "recognizeMs": 3.0999999940395355,
+      "ok": true
+    },
+    "stopped": true,
+    "errors": []
+  }
+}

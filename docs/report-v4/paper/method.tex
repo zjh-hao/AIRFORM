@@ -1,0 +1,122 @@
+\begin{figure*}[t]
+\photo{05}{system}{AIRFORM updates the view while a drawing awaits recognition. The upper path processes incoming measurements. The lower path follows a sketch from the first stroke to object creation. The scene bridge keeps the range and the view locally and sends the strokes to Python. The two paths meet in the running Three.js scene.}
+\end{figure*}
+
+\section{Methodology}
+The physical camera and the virtual camera have different roles. The former measures a hand in a small volume in front of the display. The latter can travel anywhere in the scene. We connect them by combining a range chosen with the hand and a ray chosen through the display (\F{system}). The virtual camera can therefore move independently of the sensor.
+
+\subsection{Depth registration in the color frame}
+Astra supplies color and depth on distinct image grids. The host grabs a UVC image, reads an OpenNI depth frame and retrieves the color image. The calibrated streams each have $640\times480$ pixels. The host records the interval between the color grab and depth read for each pair.
+
+Let $u_d$ be a depth pixel with axial depth $z_d$ in millimeters. Inverting the depth camera's calibrated lens model gives a point $(x_d,y_d,1)$ on a unit-depth plane. Factory extrinsics $R,t$ transform this point into the color camera frame after scaling,
+\begin{equation}
+ X_c = z_d R [x_d,y_d,1]^\top + t .
+ \label{registration}
+\end{equation}
+We denote the third component of $X_c$ by $Z_c$. Projection divides the first two components by $Z_c$, applies the color camera's radial and tangential distortion, then maps the result to pixels with the color intrinsics.
+
+The factor $R[x_d,y_d,1]^\top$ in Eq.~\eqref{registration} depends only on the pixel and calibration. \fn{DepthRegistration} computes it once for each pixel. Each call to \fn{align} scales these cached vectors, adds the translation and rounds the projected coordinates. When several points reach the same color pixel, a minimum reduction retains the closest $Z_c$. A pixel with no source remains zero. This visibility rule is particularly important around hands, where a distant wall and a fingertip can project into the same small region.
+
+\begin{figure}[tb]
+\photo{06}{patch}{A fingertip occupies eight sites in a synthetic boundary patch. The nearest supported group gives 678.5\,mm for a target at 680\,mm. The fifteen wall samples control the ordinary median. Dashes indicate missing returns.}
+\end{figure}
+
+\subsection{Local depth at a fingertip}
+The tracker predicts 21 landmarks per hand in the unmirrored color image. We sample registered depth at the index tip, landmark 8, before reflecting the horizontal coordinate for the on-screen pointer. The depth image and the landmark therefore refer to the same pixel convention.
+
+At a fingertip boundary, the background can occupy most of the patch and determine its median (\F{patch}). We sort the returns by axial depth and select the nearest group with enough samples (Algorithm~1). Limits on both the gap between neighbors and the span of the group keep a gradual chain of depths from joining two surfaces. \T{depth} compares the three estimators as the fingertip's share of the patch changes.
+
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\hrule height .6pt\smallskip
+\textbf{Algorithm 1.\quad Foreground depth at a landmark}\par
+\smallskip\hrule height .35pt\smallskip
+\small
+\begin{tabularx}{\linewidth}{@{}rY@{}}
+1 & Extract the $5\times5$ patch, clipped at the image border.\\
+2 & Sort returns in $[220,3800]$\,mm into a list $S$.\\
+3 & \textbf{while} at least three values remain in $S$\\
+4 & \quad Start $G$ at the smallest remaining value $a$.\\
+5 & \quad Append successive values $v$ while both\\
+  & \quad $v-\operatorname{last}(G)\le22$ and $v-a\le65$\,mm.\\
+6 & \quad \textbf{if} $|G|\ge3$ \textbf{return} $\operatorname{median}(G)$.\\
+7 & \quad Remove $G$ from $S$.\\
+8 & \textbf{return} missing.\\
+\end{tabularx}\par\smallskip\hrule height .6pt
+\end{minipage}
+\par\medskip
+
+We sample the wrist and four knuckles. If fewer than three readings fall within 65\,mm of the median, we also sample halfway from the wrist to each knuckle. The median of the agreeing readings gives palm depth. Two nearby readings can confirm a fingertip for drawing. If the tip is missing or differs from the palm by over 140\,mm, we follow the palm, keeping the last fingertip offset for 400\,ms before easing it to zero.
+
+\subsection{Bimanual input}
+The tracker associates each landmark array with a handedness label. \fn{classify\_frame} locates a unique right hand and retrieves depth with its array index. This association lets a detector reorder the two hands between frames without exchanging the pen and its trigger.
+
+The left fist starts a stroke. To classify a finger, the system compares wrist-to-tip distance with the distances from the wrist to the finger base and middle joint. The model's relative 3D coordinates supply these ratios when available. A closed hand has short fingertip distances. A partly relaxed fist can continue the stroke, and two extended fingers signal release. The right hand takes a different role when its fingers close. A tight fist initiates a grasp, and three curled fingers can maintain it.
+
+For drawing, a central region of the camera image maps to the viewport. Let $q_t$ denote the reflected, rescaled cursor coordinate and $q_0$ the starting point of the drawing. During a stroke the pen target is
+\begin{equation}
+ p_t=q_0+0.5(q_t-q_0).
+ \label{gain}
+\end{equation}
+The smaller gain allows a large hand motion to trace a compact contour. Crucially, the second stroke of the flower uses the same $q_0$. The stem begins where the hand points relative to the circle. Starting a new mapping at each lift would change the relative position of the strokes.
+
+\begin{figure*}[t]
+\photo{07}{geometry}{Range and direction are chosen independently. (a) Registered hand depth controls distance along a ray. The dashed line is the 10\,m control. (b) In this schematic side view the saved camera determines the ray through the drawing center. Looking down during recognition leaves the point $P$ on the original ray.}
+\end{figure*}
+
+\subsection{Range selection and ray projection}
+Let $Z_t$ be hand depth in millimeters along the color camera's optical axis. For small changes we use
+\begin{equation}
+ \overline Z_t=0.55\overline Z_{t-1}+0.45Z_t .
+ \label{ema}
+\end{equation}
+At startup or after a jump of more than 60\,mm, two readings within 60\,mm of each other establish the new depth. We hold a confirmed value for up to 250\,ms across gaps. Clamping $\overline Z_t$ to $[340,1250]$\,mm gives $z$. The virtual range in meters is
+\begin{equation}
+D(z)=
+\begin{cases}
+3.2+8.8(z-340)/340, & z\le680,\\
+12+20(z-680)/570, & z>680 .
+\end{cases}
+\label{map}
+\end{equation}
+The branches meet at 12\,m (\F{geometry}a). A 1\,cm movement changes range by 0.26\,m nearby and 0.35\,m farther out. During the first stroke, the first reliable reading sets $D_0=D(z)$ for the whole drawing. If the stroke ends without a reading, we use 10\,m for that drawing. Fixed mode uses 10\,m throughout.
+
+The final accepted lift saves viewport width $W$, height $H$, eye position $o$, camera-to-world matrix $M$ and graphics projection matrix $K$. Let $(\bar x,\bar y)$ be the mean of the retained screen samples used for placement. The mean weights each point equally, so a densely sampled stroke contributes more than a short one. A pixel in this coordinate system has its origin at the top left of the viewport.
+
+We unproject the mean through the saved view using Three.js~\cite{three}. Writing $\pi$ for division by the homogeneous coordinate gives
+\begin{align}
+v&=(2\bar x/W-1,\,1-2\bar y/H,\,0.5,\,1)^\top,\\
+b&=\pi(MK^{-1}v),\qquad r=\frac{b-o}{\lVert b-o\rVert_2},\\
+P&=o+D_0 r . \label{position}
+\end{align}
+The value 0.5 selects an intermediate point along the ray. Normalization gives $D_0$ its meaning as a length even away from the screen center. The fixed setting thus traces a region of a sphere centered on the eye. In \F{geometry}b the solid ray passes through the retained pixel while the dashed direction follows the later view.
+
+\subsection{Object constraints and transport}
+Let $A$ denote the final world anchor and $h$ the terrain height beneath $P$. A tree takes root at $A_y=h$. A floating crystal retains its horizontal coordinates and takes height
+\begin{equation}
+ A_y=\max(P_y,h+0.85).
+ \label{clamp}
+\end{equation}
+The lake checks water eligibility for a trout. A moon command uses the direction $r$ and puts the moon on a distant sky surface. These choices allow a common drawing gesture to address a surface, a volume or the sky.
+
+When a user grasps an object at $A_0$, the bridge stores the camera rotation $Q$ and aspect ratio $a$. Let $d$ be the object's forward depth in that view, $\phi$ the vertical field of view and $\zeta$ the camera zoom. The visible vertical span at the object is
+\begin{equation}
+ L=2\max(0.5,d)\tan(\phi/2)/\zeta.
+\end{equation}
+For a filtered palm offset $(\delta_x,\delta_y,\delta_z)$, with image components normalized and axial displacement in millimeters, the requested world position is
+\begin{equation}
+ A_{\rm req}=A_0+1.12\,Q
+ \begin{bmatrix}
+ aL\delta_x\\-L\delta_y\\-aL\,\dfrac{f_x}{W_c Z_0}\,\delta_z
+ \end{bmatrix}.
+ \label{carry}
+\end{equation}
+Here $f_x$ is the color camera's horizontal focal length in pixels, $W_c$ its image width and $Z_0$ the palm depth in millimeters at grasp. At that depth, equal sideways and forward hand movements move the object equal distances. Fixed mode sets the third component to zero. The axes stay fixed during a head turn.
+
+\subsection{Head-steered view}
+A separate worker obtains a facial transformation matrix from MediaPipe Face Landmarker~\cite{face}. For the third column $(a_x,a_y,a_z)$ of the rotation, the angles are
+\begin{align}
+ \psi&=\operatorname{atan2}(a_x,a_z),\\
+ \theta&=\operatorname{atan2}(a_y,\sqrt{a_x^2+a_z^2}).
+\end{align}
+The first six stable samples establish neutral. The controller filters deviations and converts angles outside a dead zone to angular velocities. Each excess degree requests $2.8^\circ$/s up to an axis-specific cap. Returning to neutral stops that axis immediately. This lets a short head motion produce a large view change while the visitor continues to face the display.

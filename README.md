@@ -8,6 +8,8 @@ AIRFORM 用 **Astra Pro Plus** 的彩色和深度画面追踪双手，让你在�
 
 *新版入口预览 · 左为樱町，右为镜湖。两侧画面均截自项目的三维场景。*
 
+[项目论文 v4（PDF）](docs/report-v4/AIRFORM_Final_Report_v4.pdf) · [LaTeX 源码与 13 张插图](docs/report-v4/README.md) · [模拟实验与复现方法](research-data/report-v4/README.md)
+
 ## 在 Windows 上运行
 
 **桌面版**　完整解压 `AIRFORM-Desktop-x64.zip`，双击 **`AIRFORM.exe`**。保留同目录的 `app` 文件夹。在独立窗口中按 `1` 进入樱町、按 `2` 进入镜湖、按 `F11` 切换全屏。关窗后应用会释放相机并停止本地服务。详见[Windows 打包说明](setup/portable/README.md)。
@@ -79,7 +81,7 @@ AIRFORM 用 **Astra Pro Plus** 的彩色和深度画面追踪双手，让你在�
 ## 从指尖到三维坐标
 
 1. **追踪与测深**　Python 后端配准彩色帧与深度帧，通过 ONNX Runtime 的 DirectML 后端检测[手部关键点](backend/astra/hand_gpu.py)，从指尖和掌心附近提取有效深度。
-2. **定位与识别**　[场景输入模块](scene/src/astra-bridge.js)将指尖深度映射为落笔距离。第一笔落下时锁定距离，让多笔图形保持在同一深度。收笔后合并轨迹，交给[本地图形识别模块](backend/astra/sketch_model.py)。
+2. **定位与识别**　[场景输入模块](scene/src/astra-bridge.js)在第一笔期间锁定可靠的手部深度，让多笔图形共享同一距离。整笔缺少深度时，当前图形按 10 米放置。收笔后合并轨迹，交给[本地图形识别模块](backend/astra/sketch_model.py)。
 3. **生成与交互**　Three.js 根据摄像机视角和落笔距离确定物体的位置。[场景效果模块](scene/src/effects.js)选择对应的实体或天气效果，[抓取模块](scene/src/grip-motion.js)根据掌部相对位移搬动物体。
 
 <details>

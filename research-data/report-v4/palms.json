@@ -1,0 +1,98 @@
+[
+  {
+    "mm": 510,
+    "case": "wall at tip",
+    "result": {
+      "tipMm": null,
+      "palmMm": 510.0,
+      "source": "掌心深度辅助"
+    }
+  },
+  {
+    "mm": 510,
+    "case": "palm interior only",
+    "result": {
+      "tipMm": null,
+      "palmMm": 510.0,
+      "source": "掌心深度辅助"
+    }
+  },
+  {
+    "mm": 510,
+    "case": "two sites and tip",
+    "result": {
+      "tipMm": 510.0,
+      "palmMm": null,
+      "source": "指尖实测"
+    }
+  },
+  {
+    "mm": 510,
+    "case": "empty",
+    "result": null
+  },
+  {
+    "mm": 680,
+    "case": "wall at tip",
+    "result": {
+      "tipMm": null,
+      "palmMm": 680.0,
+      "source": "掌心深度辅助"
+    }
+  },
+  {
+    "mm": 680,
+    "case": "palm interior only",
+    "result": {
+      "tipMm": null,
+      "palmMm": 680.0,
+      "source": "掌心深度辅助"
+    }
+  },
+  {
+    "mm": 680,
+    "case": "two sites and tip",
+    "result": {
+      "tipMm": 680.0,
+      "palmMm": null,
+      "source": "指尖实测"
+    }
+  },
+  {
+    "mm": 680,
+    "case": "empty",
+    "result": null
+  },
+  {
+    "mm": 965,
+    "case": "wall at tip",
+    "result": {
+      "tipMm": null,
+      "palmMm": 965.0,
+      "source": "掌心深度辅助"
+    }
+  },
+  {
+    "mm": 965,
+    "case": "palm interior only",
+    "result": {
+      "tipMm": null,
+      "palmMm": 965.0,
+      "source": "掌心深度辅助"
+    }
+  },
+  {
+    "mm": 965,
+    "case": "two sites and tip",
+    "result": {
+      "tipMm": 965.0,
+      "palmMm": null,
+      "source": "指尖实测"
+    }
+  },
+  {
+    "mm": 965,
+    "case": "empty",
+    "result": null
+  }
+]
