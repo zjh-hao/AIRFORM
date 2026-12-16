@@ -15,7 +15,8 @@ async function exercise(page) {
     const initial = crystal.position.clone();
     if (!await AIRFORM.startAstra()) throw Error('Cannot start replay');
     let peak=0, walk=false, run=false, drew=false, gripped=false, released=false;
-    const deadline = performance.now()+20000;
+    let grabOrigin, grabView, checkedLock=false, checkedFallback=false, data;
+    const deadline = performance.now()+30000;
     while (performance.now()<deadline) {
       await new Promise(requestAnimationFrame);
       const t = AIRFORM.getTelemetry();
@@ -23,15 +24,31 @@ async function exercise(page) {
       walk ||= status.includes('行走');
       run ||= status.includes('疾跑');
       drew ||= t.gestureState==='Pinching';
+      if (t.gestureState==='Pinching' && t.tipDepthMm===800) {
+        if (Math.abs(t.sceneDistanceM-(3.2+210/340*8.8))>.01) throw Error('Incorrect pen-down depth: '+t.sceneDistanceM);
+        checkedLock=true;
+      }
+      if (!gripped && t.gestureState==='Grabbing') {
+        grabOrigin=crystal.position.clone();
+        grabView=camera.quaternion.clone().invert();
+      }
       gripped ||= t.gestureState==='Grabbing';
       released ||= gripped && t.gestureState==='Idle' && !crystal.target.held;
       peak = Math.max(peak, Math.abs(yaw-player.yaw));
-      if (t.lastRecognition || !t.astraRunning) break;
+      if (t.recognitionCount===1 && !data) data=t;
+      if (data && t.pendingStrokeCount && t.tipDepthMm==null && t.smoothDepthMm==null &&
+          t.sceneDistanceM===10 && t.depthMode==='rgbd') checkedFallback=true;
+      if (t.recognitionCount>=2 || !t.astraRunning) break;
     }
-    const data = AIRFORM.getTelemetry();
+    const after = AIRFORM.getTelemetry();
+    if (!checkedFallback || after.recognitionCount!==2 || !after.lastRecognition?.ok ||
+        after.lastRecognition.type!=='butterfly') throw Error('Missing-depth drawing failed');
     const moved = initial.distanceTo(crystal.position);
+    if (!checkedLock) throw Error('No locked drawing depth observed');
+    const delta=crystal.position.clone().sub(grabOrigin).applyQuaternion(grabView);
+    if (delta.x<.1 || Math.abs(delta.x+delta.z)>.05*delta.x) throw Error('Unequal X/Z gain: '+delta.toArray());
     await AIRFORM.stopAstra();
-    return {walk, run, drew, gripped, released, moved, distance:start.distanceTo(player.pos),
+    return {walk, run, drew, gripped, released, moved, checkedFallback, drag:delta.toArray(), distance:start.distanceTo(player.pos),
       yaw:peak, frames:data.frames, tip:data.tipDepthMm, recognition:data.lastRecognition,
       stopped:!AIRFORM.getTelemetry().astraRunning, errors:[...window.__errors]};
   });

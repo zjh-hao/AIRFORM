@@ -1,5 +1,6 @@
 import { offlineMoon } from './moon-stroke.js';
 import { GripMotion } from './grip-motion.js';
+import { DrawingDepth, FALLBACK_DISTANCE_M } from './drawing-depth.js';
 import * as T from 'three';
 
 const SKETCH_SETTLE_MS = 1500;
@@ -28,16 +29,6 @@ const DISPLAY_LABELS = Object.freeze({
   smiley: '笑脸',
   hourglass: '沙漏',
 });
-
-function mapDepthMmToSceneDist(mm) {
-  const z = T.MathUtils.clamp(mm, 340, 1250);
-  if (z <= 680) {
-    const t = (z - 340) / (680 - 340);
-    return 3.2 + t * 8.8;
-  }
-  const t = (z - 680) / (1250 - 680);
-  return 12.0 + t * 20.0;
-}
 
 // Several long strokes can exceed the 64 KiB request limit.
 // Only reduce them on the wire when necessary. Python samples ordinary input.
@@ -98,7 +89,8 @@ export function createAstraBridge({
   const grip = new GripMotion();
   const grabStart = new T.Vector3(), gripDelta = new T.Vector3();
   const grabAxes = new T.Quaternion(), contactOffset = new T.Vector3();
-  let grabSpan = 0, grabAspect = 1, depthGain = 0;
+  let grabSpan = 0, grabWidth = 0;
+  let grabDepthEnabled = false;
   let hovered = null, lastHit = null, lastHitAt = -Infinity;
   let touchTarget = null, touchSince = 0, touchFired = false;
   let rightVisible = false;
@@ -116,13 +108,11 @@ export function createAstraBridge({
   let abortController = null;
   let generation = 0;
 
-  let smoothDepthMm = 620;
-  let lastDepthValidAt = 0;
-  let lastDepthSource = '等待手部';
-  let lastTipMm = null;
+  const drawingDepth = new DrawingDepth();
   let sceneDistance = 9.0;
   let mouseDistance = 8.5;
   let lockedDepthM = null;
+  let fallbackLocked = false;
 
   let hasCursor = false;
   let targetNormX = 0.5;
@@ -172,10 +162,10 @@ export function createAstraBridge({
       depthMode,
       gestureStyle,
       gestureState,
-      tipDepthMm: lastTipMm,
-      smoothDepthMm: Math.round(smoothDepthMm),
-      sceneDistanceM: lockedDepthM ?? sceneDistance,
-      depthSource: lastDepthSource,
+      tipDepthMm: drawingDepth.tip,
+      smoothDepthMm: drawingDepth.mm == null ? null : Math.round(drawingDepth.mm),
+      sceneDistanceM: lockedDepthM ?? (astraRunning && !drawMode && !rightVisible ? null : sceneDistance),
+      depthSource: fallbackLocked ? '本次暂用 10 m' : lockedDepthM != null ? '落笔深度已锁定' : drawingDepth.source,
       fps: avgFps,
       p95GapMs: p95Ms,
       frames,
@@ -416,9 +406,10 @@ export function createAstraBridge({
 
     const batch = pendingScreenStrokes;
     const view = penUpView;
-    const placeDepthM = lockedDepthM ?? sceneDistance;
+    const placeDepthM = lockedDepthM ?? FALLBACK_DISTANCE_M;
     pendingScreenStrokes = [];
     lockedDepthM = null;
+    fallbackLocked = false;
     astraDrawOrigin = null;
 
     recognizing = true;
@@ -463,6 +454,7 @@ export function createAstraBridge({
     settleDeadlineAt = 0;
     pendingScreenStrokes = [];
     lockedDepthM = null;
+    fallbackLocked = false;
     activeScreenStroke = null;
     astraDrawOrigin = null;
   }
@@ -479,6 +471,12 @@ export function createAstraBridge({
       return;
     }
 
+    // A complete 2D stroke is enough for recognition. Give real depth the
+    // entire first stroke to recover, then keep one plane for the sketch.
+    if (lockedDepthM === null) {
+      lockedDepthM = FALLBACK_DISTANCE_M;
+      fallbackLocked = true;
+    }
     if (pendingScreenStrokes.length >= MAX_PENDING_STROKES) pendingScreenStrokes.shift();
     pendingScreenStrokes.push(pts);
     penUpView = {width:viewW, height:viewH, position:camera.position.clone(),
@@ -511,6 +509,7 @@ export function createAstraBridge({
     rightVisible = Boolean(right);
     if (drawMode) { onTelemetry?.(telemetrySnapshot()); return; }
     if (!right) {
+      drawingDepth.reset();
       const previous = grip.held;
       grip.update(now,null,false,false,null);
       if (previous && !grip.held) effects.holdMovable(previous,false);
@@ -536,18 +535,8 @@ export function createAstraBridge({
     handLostAt = 0;
     const { x: normX, y: normY, palm } = right;
 
-    if (depthEntry && Number.isFinite(depthEntry.tipMm)) {
-      lastTipMm = Math.round(depthEntry.tipMm);
-      lastDepthValidAt = now;
-      lastDepthSource = depthEntry.source || '指尖实测';
-      smoothDepthMm = smoothDepthMm * 0.55 + depthEntry.tipMm * 0.45;
-    } else if (now - lastDepthValidAt <= 400) {
-      lastDepthSource = '短时深度保持';
-    } else {
-      lastDepthSource = '深度待恢复';
-    }
-
-    sceneDistance = depthMode === 'rgbd' ? mapDepthMmToSceneDist(smoothDepthMm) : 10.0;
+    drawingDepth.update(now, depthEntry);
+    sceneDistance = depthMode === '2d-plane' ? 10 : drawingDepth.distanceM;
     latestPinchRatio = right.pinch ?? Infinity;
     const previous = grip.held;
     const candidate = drawingActive || pendingScreenStrokes.length || recognizing ? null :
@@ -561,8 +550,8 @@ export function createAstraBridge({
       camera.getWorldQuaternion(grabAxes);
       const depth = -gripDelta.copy(grabStart).applyMatrix4(camera.matrixWorldInverse).z;
       grabSpan = 2*Math.max(.5,depth)*Math.tan(T.MathUtils.degToRad(camera.fov/2))/camera.zoom;
-      grabAspect = camera.aspect;
-      depthGain = depthMode==='rgbd' ? (palm.z!=null && palm.z>680 ? 20/570 : 8.8/340) : 0;
+      grabWidth = grabSpan*camera.aspect;
+      grabDepthEnabled = depthMode === 'rgbd';
       contactOffset.copy(target.contact).sub(grabStart);
       feedback(`已抓住 ${target.label} · 移动手掌搬运，张手释放`);
     } else if (previous && !grip.held) {
@@ -572,8 +561,9 @@ export function createAstraBridge({
       feedback(`已释放 ${previous.label}`);
     }
     if (grip.held && displacement) {
-      const pos = gripDelta.set(displacement.x*grabSpan*grabAspect, -displacement.y*grabSpan,
-        -displacement.z*depthGain).multiplyScalar(1.12).applyQuaternion(grabAxes).add(grabStart);
+      const z = grabDepthEnabled && grip.mmPerWidth ? displacement.z/grip.mmPerWidth : 0;
+      const pos = gripDelta.set(displacement.x*grabWidth, -displacement.y*grabSpan,
+        -z*grabWidth).multiplyScalar(1.12).applyQuaternion(grabAxes).add(grabStart);
       if (!effects.moveMovable(grip.held,pos)) clearGrip();
     }
     if (!grip.held) {
@@ -587,7 +577,6 @@ export function createAstraBridge({
         effects.chimes?.arm?.();
         if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; }
         settleDeadlineAt = 0;
-        if (lockedDepthM === null) lockedDepthM = sceneDistance;
         // All strokes in one sketch share a start point for the movement gain.
         astraDrawOrigin ??= { x: normX, y: normY };
         activeScreenStroke = [];
@@ -614,6 +603,9 @@ export function createAstraBridge({
     }
     hasCursor = true;
     if (drawingActive && activeScreenStroke) {
+      if (lockedDepthM === null && (depthMode === '2d-plane' || drawingDepth.canLock)) {
+        lockedDepthM = sceneDistance;
+      }
       // Preserve camera samples even if several packets arrive between
       // renders. Mouse strokes already have their own pointer events.
       if (!activeScreenStroke.length) {
@@ -655,6 +647,8 @@ export function createAstraBridge({
       }
 
       sessionToken = body.session;
+      grip.calibrate(body);
+      drawingDepth.reset();
       astraRunning = true;
       astraStarting = false;
       frames = 0;
@@ -716,6 +710,7 @@ export function createAstraBridge({
     abortController = null;
     drawingActive = false;
     clearGrip();
+    drawingDepth.reset();
     hasCursor = drawMode;
     latestLandmarks = [];
     latestHeadPose = null;
@@ -740,6 +735,7 @@ export function createAstraBridge({
       finishCurrentStroke();
     }
     clearGrip();
+    drawingDepth.reset();
     drawMode = Boolean(enabled);
     if (drawMode) {
       if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -759,7 +755,9 @@ export function createAstraBridge({
 
   function setDepthMode(mode) {
     depthMode = mode === '2d-plane' ? '2d-plane' : 'rgbd';
-    sceneDistance = depthMode === 'rgbd' ? mapDepthMmToSceneDist(smoothDepthMm) : 10.0;
+    if (depthMode === '2d-plane') sceneDistance = 10;
+    else if (drawMode) sceneDistance = mouseDistance;
+    else sceneDistance = drawingDepth.distanceM;
     onTelemetry?.(telemetrySnapshot());
     feedback(depthMode === 'rgbd' ? '已切到 Astra RGB-D 真实纵深' : '已切到 2D 平面对比基线（固定深度 10 m）');
   }

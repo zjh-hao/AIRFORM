@@ -16,7 +16,7 @@ import numpy as np
 from backend.astra.registration import DepthRegistration
 from backend.astra.hand_gpu import GpuHandTracker, HAND_SIZE, PALM_ANCHORS, PALM_SCAN_INTERVAL, PALM_SIZE, Square, _predict_rect, rotation_matrix
 from backend.astra.hand_tracking import TrackedAstra
-from backend.astra.server import CaptureManager, handler_for, pack_frame
+from backend.astra.server import CaptureManager, handler_for, pack_frame, _sample_hand_depth_mm
 from backend.astra.sketch_model import get_sketch_recognizer
 from backend.astra.openni import is_astra_pro_plus
 
@@ -44,6 +44,41 @@ class FakeCamera:
 
 
 class AstraTests(unittest.TestCase):
+    def test_hand_depth_rejects_background_and_sparse_palm(self):
+        hand = [dict(x=.5, y=.5) for _ in range(21)]
+        points = (0, 5, 9, 13, 17, 8)
+        coords = [(320, 300), (350, 240), (330, 240), (310, 240), (290, 240), (350, 170)]
+        for idx, (u, v) in zip(points, coords):
+            hand[idx].update(x=u/640, y=v/480)
+
+        def sample(*values):
+            depth = np.zeros((480, 640), np.uint16)
+            for (u, v), value in zip(coords, values):
+                depth[v-2:v+3, u-2:u+3] = value
+            return _sample_hand_depth_mm(depth, hand, calibration()['color_intrinsics'])
+
+        near = sample(550, 551, 549, 0, 1800, 1800)
+        self.assertIsNone(near['tipMm'])
+        self.assertEqual(near['palmMm'], 550)
+        far = sample(800, 800, 800, 800, 800, 780)
+        self.assertEqual(far['tipMm'], 780)
+        sparse = sample(550, 551, 0, 0, 0, 520)
+        self.assertEqual(sparse['tipMm'], 520)
+        self.assertIsNone(sparse['palmMm'])
+        self.assertIsNone(sample(550, 551, 0, 0, 0, 1800))
+        self.assertIsNone(sample(0, 0, 0, 0, 0, 0))
+        self.assertIsNone(sample(500, 500, 900, 900, 0, 500))
+        self.assertIsNone(sample(*([1800]*6)))
+        # All landmarks are holes, only the palm interior has valid depth.
+        depth = np.zeros((480, 640), np.uint16)
+        depth[265:275, 300:340] = 680
+        inside = _sample_hand_depth_mm(depth, hand, calibration()['color_intrinsics'])
+        self.assertEqual(inside['palmMm'], 680)
+        self.assertIsNone(inside['tipMm'])
+        # One mistracked knuckle should not reject four good samples.
+        hand[17]['x'] = .05
+        self.assertEqual(sample(800, 800, 800, 800, 0, 780)['palmMm'], 800)
+
     def test_astra_device_identity_with_numeric_or_windows_uri_ids(self):
         device = lambda vid, pid, uri: SimpleNamespace(vid=vid, pid=pid, uri=uri)
         path = rb'\\?\usb#vid_2bc5&pid_060f&mi_00#device'

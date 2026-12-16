@@ -23,9 +23,10 @@ from test_scene_input import fingers
 
 
 class Replay:
-    """A fixed depth plane and a 30 Hz sequence of two-hand poses."""
+    """A calibrated 30 Hz sequence with real depth changes and a fingertip hole."""
     info = {'name': 'synthetic'}
-    registration = SimpleNamespace(metadata={'width': 640, 'height': 480})
+    registration = SimpleNamespace(metadata={'width': 640, 'height': 480,
+                                             'intrinsics': [500, 500, 320, 240]})
 
     def __init__(self):
         self.seq = 0
@@ -36,8 +37,15 @@ class Replay:
         time.sleep(.034)
         self.seq += 1
         n = self.seq
+        # Repeat the same sketch with working hand landmarks but no depth
+        # until after recognition, as on a near-range sensor dropout.
+        no_depth = n >= 310
+        if no_depth:
+            n -= 167
         yaw = 0
-        # Settle over a crystal, close, drag the palm sideways and release.
+        # Settle over a crystal and drag equally along camera X and Z.
+        dx = min(.12, max(0, n-38)*.005)
+        self.depth.fill(645 + round(dx*640*645/500) if n < 90 else 645)
         if n < 90:
             opened = n < 20 or n >= 68
             hands = [('Right', fingers(opened, opened))]
@@ -62,12 +70,21 @@ class Replay:
                 continue
             if n < 90:
                 for p in images[i]:
-                    p['x'] -= min(.12, max(0, n-38)*.005)
+                    p['x'] -= dx
             t = max(0, min(90, n-152))*math.tau/90
             images[i][8].update(x=.5-.22*math.sin(t), y=.5-.206*math.sin(t*2))
+            if 143 <= n < 165:
+                # A 550 mm hand with background visible at the finger.
+                self.depth.fill(550)
+                u, v = round(images[i][8]['x']*640), round(images[i][8]['y']*480)
+                self.depth[v-2:v+3, u-2:u+3] = 1800
+            elif 165 <= n < 243:
+                self.depth.fill(800)  # must not move the locked drawing plane
+        if no_depth:
+            self.depth.fill(0)
         tracking = dict(landmarks=images, worldLandmarks=worlds, handedness=labels)
         head = dict(status='tracked', sampleMs=n*34, yaw=yaw, pitch=0)
-        return self.bgr, self.depth, dict(sequence=n, tracking=tracking, headPose=head)
+        return self.bgr, self.depth, dict(sequence=self.seq, tracking=tracking, headPose=head)
 
     def close(self):
         pass

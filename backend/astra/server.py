@@ -23,7 +23,7 @@ import numpy as np
 
 from .camera import AstraCamera
 from .capture_process import IsolatedAstra
-from .gestures import classify_frame
+from .gestures import PALM, classify_frame
 from .hand_gpu import GpuHandTracker
 from .hand_tracking import HandTracker, TrackedAstra
 from .scene_sketch import recognize_scene
@@ -85,21 +85,61 @@ def _sample_landmark_depth_mm(depth, point):
     return float(np.median(cluster)) if cluster.size >= 3 else None
 
 
-def _sample_hand_depth_mm(depth, hand):
+def _palm_surface_mm(values):
+    if len(values) < 3:
+        return None
+    center = float(np.median(values))
+    inliers = [mm for mm in values if abs(mm - center) <= 65]
+    return round(float(np.median(inliers)), 1) if len(inliers) >= 3 else None
+
+
+def _sample_hand_depth_mm(depth, hand, intrinsics=None):
     if depth is None or not isinstance(hand, list) or len(hand) < 21:
         return None
     tip_mm = _sample_landmark_depth_mm(depth, hand[8])
     palm_vals = []
-    for idx in (0, 5, 9, 13, 17):
+    for idx in PALM:
         mm = _sample_landmark_depth_mm(depth, hand[idx])
         if mm is not None:
             palm_vals.append(mm)
-    palm_mm = round(float(np.median(palm_vals)), 1) if palm_vals else None
-    if tip_mm is not None:
-        return {'tipMm': round(tip_mm, 1), 'palmMm': palm_mm, 'source': '指尖实测'}
-    if palm_mm is not None:
-        return {'tipMm': palm_mm, 'palmMm': palm_mm, 'source': '掌心深度辅助'}
-    return None
+    # Wrist and knuckles often fall on silhouettes or registration holes.
+    # Use the interior of the palm as a second set of independent samples.
+    wrist = hand[0]
+    knuckles = [hand[i] for i in PALM[1:] if isinstance(hand[i], dict)
+                and hand[i].get('x') is not None and hand[i].get('y') is not None]
+    if not isinstance(wrist, dict) or wrist.get('x') is None or wrist.get('y') is None:
+        knuckles = []
+    max_depth = float('inf')
+    if intrinsics is not None and knuckles:
+        # A single mistracked knuckle must not veto the whole hand.
+        fx, fy = intrinsics[:2]
+        h, w = depth.shape[:2]
+        spans = [((p['x']-wrist['x'])*w/fx)**2 + ((p['y']-wrist['y'])*h/fy)**2
+                 for p in knuckles]
+        span = float(np.median(spans))**.5
+        if span > 0:
+            max_depth = 160 / span
+    palm_vals = [mm for mm in palm_vals if mm <= max_depth]
+    palm_mm = _palm_surface_mm(palm_vals)
+    if palm_mm is None:
+        for point in knuckles:
+            mid = {axis: (point[axis]+wrist[axis])*.5 for axis in ('x', 'y')}
+            mm = _sample_landmark_depth_mm(depth, mid)
+            if mm is not None and mm <= max_depth:
+                palm_vals.append(mm)
+        palm_mm = _palm_surface_mm(palm_vals)
+    if palm_mm is None:
+        # Two matching palm samples can corroborate a measured fingertip for
+        # drawing. Do not send weak depth to the relative Z drag controller.
+        if (len(palm_vals) == 2 and abs(palm_vals[0]-palm_vals[1]) <= 65
+                and tip_mm is not None and abs(tip_mm-sum(palm_vals)/2) <= 140):
+            return {'tipMm': round(tip_mm, 1), 'palmMm': None, 'source': '指尖实测'}
+        return None
+    # Keep measured and inferred depth separate. A fingertip on the
+    # silhouette often samples the background instead of the finger.
+    if tip_mm is None or abs(tip_mm - palm_mm) > 140:
+        return {'tipMm': None, 'palmMm': palm_mm, 'source': '掌心深度辅助'}
+    return {'tipMm': round(tip_mm, 1), 'palmMm': palm_mm, 'source': '指尖实测'}
 
 
 def _render_preview_jpeg(bgr, depth, mode='color'):
@@ -204,7 +244,8 @@ class CaptureManager:
                 sequence = timing.get('sequence', self.sequence + 1)
                 tracking = timing.get('tracking')
                 landmarks = tracking.get('landmarks', []) if isinstance(tracking, dict) else []
-                hand_depths = [_sample_hand_depth_mm(depth, hand) for hand in landmarks]
+                hand_depths = [_sample_hand_depth_mm(depth, hand, self.metadata.get('intrinsics'))
+                               for hand in landmarks]
                 tracking_payload = {
                     'sequence': sequence,
                     'width': int(depth.shape[1]),

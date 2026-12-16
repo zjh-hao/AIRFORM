@@ -5,6 +5,41 @@ import { GripMotion } from '../../scene/src/grip-motion.js';
 const target = {id:1};
 const p = (x=.5,z=650) => ({x,y:.5,z});
 
+test('equal physical X and Z motions have equal gain and deadband on both sides of 680 mm', () => {
+  for (const depth of [450,650,680,800,1100]) {
+    const g = new GripMotion();
+    g.calibrate({width:640,intrinsics:[500,500,320,240]});
+    for (let t=0;t<=1000;t+=33) {
+      const mm = Math.max(0, Math.min(100, (t-300)*.25));
+      g.update(t,target,true,false,p(.5+mm*500/(640*depth),depth+mm));
+      if (g.held) assert.ok(Math.abs(g.offset.x-g.offset.z/g.mmPerWidth)<1e-9);
+    }
+    assert.ok(g.offset.z>80);
+  }
+});
+
+test('a single bad Z frame or a depth hole never moves Z or interrupts X', () => {
+  for (const dt of [16,33,50,70]) {
+    const g = new GripMotion();
+    let t=0;
+    for (;t<500;t+=dt) g.update(t,target,true,false,p());
+    for (const z of [700,650,650,650,650,null,750,750,750,750,750,750,750]) {
+      g.update(t,target,true,false,p(.62,z));
+      assert.equal(g.offset.z,0);
+      t+=dt;
+    }
+    assert.ok(g.offset.x>.1);
+    for(let i=0;i<15;i++,t+=dt) g.update(t,target,true,false,p(.62,710));
+    assert.ok(g.offset.z < -30);
+    const before = g.offset.z;
+    for(const z of [null,1200,900,900,900,900,900,900,900,900]) {
+      g.update(t,target,true,false,p(.62,z));
+      assert.equal(g.offset.z,before);
+      t+=dt;
+    }
+  }
+});
+
 test('closing and small palm jitter never translate the target', () => {
   const g = new GripMotion();
   for (let t=0;t<180;t+=30) {

@@ -12,7 +12,11 @@
 
 Python 后端使用 OpenNI 与 DirectShow 采集深度和彩色帧，根据相机标定执行配准。ONNX Runtime DirectML 运行手部检测和关键点网络。[server.py](../backend/astra/server.py) 在指尖和掌部关键点周围提取有效深度并提供追踪结果。
 
-[astra-bridge.js](../scene/src/astra-bridge.js) 将指尖深度映射为绘画距离，在一个图形开始时锁定该距离。多笔轨迹经识别后交给当前场景生成实体。[grip-motion.js](../scene/src/grip-motion.js) 处理握拳确认、相对掌部位移和张掌释放。
+手腕和指根的深度不足时，后端会在掌心内部补采。只有两个相互吻合的掌部样本时，可以用来核对指尖读数，但不会驱动握拳拖动。[drawing-depth.js](../scene/src/drawing-depth.js) 在指尖暂时落到背景时保留最近的指尖与掌心深度差，400 毫秒后逐渐过渡到掌心深度。
+
+[astra-bridge.js](../scene/src/astra-bridge.js) 在落笔后首次取得可靠读数时锁定绘画距离，多笔共享。短时缺测可使用最近 250 毫秒内确认的距离。第一笔结束仍没有可用深度时，该图形使用 10 米的备用距离，继续识别笔迹。监控面板会标明备用距离，实测指尖值保持为空。下个图形会重新尝试测深。普通物体的落笔距离随手距增加，340、680、1250 毫米分别对应 3.2、12、32 米。
+
+[grip-motion.js](../scene/src/grip-motion.js) 按抓取时的掌心深度和相机横向焦距，将纵深位移换算为等效画面宽度比例，与 X 轴共用场景宽度和防抖阈值。抓取过程中保持这个比例。深度丢失时仅清除队列中的 Z 数据，恢复时用三帧中值重建参考深度，保留已完成的位移。
 
 ### 每帧手势与时序
 
@@ -33,7 +37,7 @@ Python 后端使用 OpenNI 与 DirectShow 采集深度和彩色帧，根据相�
 .\.venv\Scripts\python.exe -B scene/scripts/preview.py
 ```
 
-[双场景回放](../tests/scene/verify_input.py) 使用临时本机端口、固定深度平面和合成关键点，经过正式相机会话接口驱动浏览器，检查抓取与释放、左掌移动、转头、双手绘画和识别。它不会访问相机。需要 Edge 和 Node.js 24。首次在新环境准备测试时，运行 `npm ci --prefix scene` 安装锁定的浏览器测试依赖。
+[双场景回放](../tests/scene/verify_input.py) 使用临时本机端口、模拟深度图和合成关键点，经过正式相机会话接口驱动浏览器，检查抓取与释放、X/Z 等距拖动、指尖误采背景时的落笔距离、左掌移动、转头、双手绘画和识别。回放还会将深度图全部置零，验证两套场景仍然能识别笔迹并生成物体。它不会访问相机。需要 Edge 和 Node.js 24。首次在新环境准备测试时，运行 `npm ci --prefix scene` 安装锁定的浏览器测试依赖。
 
 ```powershell
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests/python
